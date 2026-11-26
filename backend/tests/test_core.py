@@ -56,8 +56,9 @@ def test_positional_references_and_opposites_like_appendix_d():
     assert "communicationType" not in xmi  # valor por defecto omitido
 
 
-def test_example_case_is_valid_and_round_trips():
-    model = build_model(json.loads(EXAMPLE.read_text(encoding="utf-8")), MM)
+@pytest.mark.parametrize("name", ["emergency_case", "greenhouse_case"])
+def test_example_case_is_valid_and_round_trips(name):
+    model = build_model(json.loads(EXAMPLE.with_name(f"{name}.json").read_text(encoding="utf-8")), MM)
     xmi = write_xmi(model)
     again, issues = read_xmi(xmi, MM)
     assert issues == []

@@ -10,7 +10,7 @@ export default function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [lastPrompt, setLastPrompt] = useState<string | null>(null);
+  const [canRetry, setCanRetry] = useState(false);
   const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
   const [version, setVersion] = useState<VersionData | null>(null);
 
@@ -41,7 +41,10 @@ export default function App() {
           return s;
       }
     });
-    if (ev.type === "error") setError(ev.message);
+    if (ev.type === "error") {
+      setError(ev.message);
+      setCanRetry(ev.retryable);
+    }
   }, []);
 
   const refresh = useCallback(async (sid: string, select?: number) => {
@@ -56,6 +59,7 @@ export default function App() {
       if (!session) return;
       setBusy(true);
       setError(null);
+      setCanRetry(false);
       if (optimistic) {
         setSession((s) => s && { ...s, messages: [...s.messages, { role: "user", content: optimistic }] });
       }
@@ -78,24 +82,53 @@ export default function App() {
 
   const send = (text: string) => {
     if (!session) return;
-    setLastPrompt(text);
     run(`/api/sessions/${session.id}/chat`, { message: text }, text);
   };
 
+  // Generar aunque falten datos: el agente completa con supuestos visibles (RF-05)
+  const generate = () => {
+    if (!session) return;
+    const text = "Genera el modelo con la información disponible.";
+    run(`/api/sessions/${session.id}/chat`, { message: text, generate: true }, text);
+  };
+
+  // RNF-13: reintentar el último mensaje sin repetirlo en la conversación
+  const retry = () => session && run(`/api/sessions/${session.id}/chat`, { retry: true });
+
   const loadExample = () => session && run(`/api/sessions/${session.id}/example`);
 
-  const openXmi = async (file: File) => {
+  const attach = async (files: File[]) => {
     if (!session) return;
     setBusy(true);
     setError(null);
+    setCanRetry(false);
+    const problems: string[] = [];
     try {
-      const res = await api.uploadXmi(session.id, file);
-      setSession(res.session);
-      setSelectedVersion(res.version.number);
-    } catch (e) {
-      setError((e as Error).message);
+      for (const file of files) {
+        try {
+          if (/\.(monitoriot|xmi|xml)$/i.test(file.name)) {
+            const res = await api.uploadXmi(session.id, file);
+            setSession(res.session);
+            setSelectedVersion(res.version.number);
+          } else {
+            setSession(await api.uploadDocument(session.id, file));
+          }
+        } catch (e) {
+          problems.push((e as Error).message); // CU-02: el archivo que no se puede leer no se utiliza
+        }
+      }
+      if (problems.length) setError(problems.join(" "));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const removeDocument = async (docId: string) => {
+    if (!session) return;
+    try {
+      setSession(await api.deleteDocument(session.id, docId));
+    } catch (e) {
+      setError((e as Error).message);
     }
   };
 
@@ -111,8 +144,8 @@ export default function App() {
         <div className="banner" role="alert">
           <span>{error}</span>
           <div className="banner-actions">
-            {lastPrompt && !busy && (
-              <button className="link" onClick={() => send(lastPrompt)}>
+            {canRetry && !busy && (
+              <button className="link" onClick={retry}>
                 Reintentar
               </button>
             )}
@@ -127,9 +160,13 @@ export default function App() {
           messages={session?.messages ?? []}
           busy={busy || !session}
           health={health}
+          documents={session?.documents ?? []}
+          hasModel={!!session?.versions.length}
           onSend={send}
+          onGenerate={generate}
           onExample={loadExample}
-          onOpenXmi={openXmi}
+          onAttach={attach}
+          onRemoveDocument={removeDocument}
         />
         <WorkflowPanel steps={session?.steps ?? []} />
         <ViewerPanel version={version} />

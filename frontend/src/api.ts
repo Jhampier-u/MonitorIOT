@@ -59,12 +59,20 @@ export interface VersionData extends VersionMeta {
   xmi: string;
 }
 
+export interface DocumentMeta {
+  id: string;
+  name: string;
+  chars: number;
+}
+
 export interface SessionData {
   id: string;
   caseName: string;
   messages: Message[];
   steps: Step[];
   versions: VersionMeta[];
+  documents: DocumentMeta[];
+  assumptions: string[];
 }
 
 export interface Health {
@@ -105,6 +113,13 @@ export const api = {
       asJson<{ session: SessionData; version: VersionMeta }>(r),
     );
   },
+  uploadDocument: (sid: string, file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return fetch(`/api/sessions/${sid}/documents`, { method: "POST", body: fd }).then((r) => asJson<SessionData>(r));
+  },
+  deleteDocument: (sid: string, docId: string) =>
+    fetch(`/api/sessions/${sid}/documents/${docId}`, { method: "DELETE" }).then((r) => asJson<SessionData>(r)),
   downloadUrl: (sid: string, n: number, ext: "MonitorIoT" | "xmi") =>
     `/api/sessions/${sid}/versions/${n}/download?ext=${ext}`,
 };

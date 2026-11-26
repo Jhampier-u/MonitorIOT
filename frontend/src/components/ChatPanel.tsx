@@ -1,16 +1,24 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Health, Message } from "../api";
+import type { DocumentMeta, Health, Message } from "../api";
 
 interface Props {
   messages: Message[];
   busy: boolean;
   health: Health | null;
+  documents: DocumentMeta[];
+  hasModel: boolean;
   onSend: (text: string) => void;
+  onGenerate: () => void;
   onExample: () => void;
-  onOpenXmi: (file: File) => void;
+  onAttach: (files: File[]) => void;
+  onRemoveDocument: (id: string) => void;
 }
 
-export default function ChatPanel({ messages, busy, health, onSend, onExample, onOpenXmi }: Props) {
+const ACCEPT = ".pdf,.docx,.txt,.MonitorIoT,.monitoriot,.xmi,.xml";
+
+export default function ChatPanel(props: Props) {
+  const { messages, busy, health, documents, hasModel, onSend, onGenerate, onExample, onAttach, onRemoveDocument } = props;
+  const agentOn = health?.agentMode === "glm";
   const [text, setText] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -42,15 +50,16 @@ export default function ChatPanel({ messages, busy, health, onSend, onExample, o
           <div className="empty">
             <p className="empty-title">Describa su sistema IoT</p>
             <p>
-              Cuéntele al agente qué quiere monitorear, con qué dispositivos y dónde se guardan los datos. El
-              resultado es un modelo Monitor-IoT en formato XMI.
+              Cuéntele al agente qué quiere monitorear, con qué dispositivos y dónde se guardan los datos, o
+              adjunte documentos PDF, DOCX o TXT. El resultado es un modelo Monitor-IoT en formato XMI.
             </p>
+            <p className="small">No incluya datos personales ni credenciales reales en sus documentos.</p>
             <div className="quick">
               <button onClick={onExample} disabled={busy}>
                 Cargar caso de ejemplo
               </button>
               <button onClick={() => fileRef.current?.click()} disabled={busy}>
-                Abrir un XMI existente
+                Adjuntar documentos o un XMI
               </button>
             </div>
           </div>
@@ -77,6 +86,27 @@ export default function ChatPanel({ messages, busy, health, onSend, onExample, o
         <div ref={endRef} />
       </div>
 
+      {(documents.length > 0 || (agentOn && messages.length > 0)) && (
+        <div className="chat-tools">
+          <ul className="doc-list" aria-label="Documentos del caso">
+            {documents.map((d) => (
+              <li key={d.id} className="doc-chip" title={`${d.chars.toLocaleString("es")} caracteres extraídos`}>
+                <span aria-hidden>📄</span> {d.name}
+                <button onClick={() => onRemoveDocument(d.id)} disabled={busy} aria-label={`Quitar ${d.name}`}>
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+          {agentOn && messages.length > 0 && (
+            <button className="generate" onClick={onGenerate} disabled={busy}
+              title="Genera el modelo con la información disponible; los datos que falten se completan con supuestos">
+              {hasModel ? "Regenerar modelo" : "Generar modelo"}
+            </button>
+          )}
+        </div>
+      )}
+
       <form
         className="composer"
         onSubmit={(e) => {
@@ -87,8 +117,8 @@ export default function ChatPanel({ messages, busy, health, onSend, onExample, o
         <button
           type="button"
           className="icon-btn"
-          title="Abrir un XMI de Monitor-IoT (.MonitorIoT o .xmi)"
-          aria-label="Adjuntar archivo"
+          title="Adjuntar documentos del caso (PDF, DOCX, TXT) o abrir un XMI de Monitor-IoT"
+          aria-label="Adjuntar archivos"
           onClick={() => fileRef.current?.click()}
           disabled={busy}
         >
@@ -97,11 +127,12 @@ export default function ChatPanel({ messages, busy, health, onSend, onExample, o
         <input
           ref={fileRef}
           type="file"
-          accept=".MonitorIoT,.monitoriot,.xmi,.xml"
+          accept={ACCEPT}
+          multiple
           hidden
           onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) onOpenXmi(f);
+            const files = Array.from(e.target.files ?? []);
+            if (files.length) onAttach(files);
             e.target.value = "";
           }}
         />

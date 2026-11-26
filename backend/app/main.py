@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -15,6 +16,7 @@ load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 from .agent.agent import MonitorIoTAgent  # noqa: E402
 from .agent.llm import get_llm_client  # noqa: E402
+from .documents import MAX_DOCUMENTS, DocumentError, extract_text  # noqa: E402
 from .metamodel import get_metamodel  # noqa: E402
 from .sessions import Session, store, version_meta  # noqa: E402
 from .xmi import read_xmi  # noqa: E402
@@ -27,7 +29,9 @@ agent = MonitorIoTAgent(get_llm_client())
 
 
 class ChatIn(BaseModel):
-    message: str
+    message: str = ""
+    generate: bool = False  # botón "Generar modelo": generar aunque falten datos (con supuestos)
+    retry: bool = False  # reintentar el último mensaje sin volver a agregarlo (RNF-13)
 
 
 def _session(sid: str) -> Session:
@@ -71,9 +75,42 @@ def get_session(sid: str):
 async def chat(sid: str, body: ChatIn):
     s = _session(sid)
     text = body.message.strip()
+    if body.retry:
+        text = next((m["content"] for m in reversed(s.messages) if m["role"] == "user"), "")
+    elif not text and body.generate:
+        text = "Genera el modelo con la información disponible."
     if not text:
         raise HTTPException(400, "El mensaje está vacío.")
-    return _sse(agent.handle_message(s, text))
+    return _sse(agent.handle_message(s, text, generate=body.generate, retry=body.retry))
+
+
+@app.post("/api/sessions/{sid}/documents")
+async def upload_document(sid: str, file: UploadFile = File(...)):
+    """RF-02/RF-03: documentos PDF, DOCX o TXT con la descripción del caso."""
+    s = _session(sid)
+    if len(s.documents) >= MAX_DOCUMENTS:
+        raise HTTPException(400, f"Se permiten hasta {MAX_DOCUMENTS} documentos por caso. Quite alguno para agregar otro.")
+    data = await file.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, f"'{file.filename}' supera los 20 MB permitidos.")
+    try:
+        text = extract_text(file.filename or "documento", data)
+    except DocumentError as e:
+        raise HTTPException(400, f"{e} El archivo no se utilizará.")
+    s.documents.append({"id": uuid.uuid4().hex[:8], "name": file.filename, "chars": len(text), "text": text})
+    s.messages.append({"role": "system", "content": f"Se adjuntó el documento {file.filename}."})
+    return s.to_dict()
+
+
+@app.delete("/api/sessions/{sid}/documents/{doc_id}")
+def delete_document(sid: str, doc_id: str):
+    s = _session(sid)
+    doc = next((d for d in s.documents if d["id"] == doc_id), None)
+    if doc is None:
+        raise HTTPException(404, "El documento no existe.")
+    s.documents.remove(doc)
+    s.messages.append({"role": "system", "content": f"Se quitó el documento {doc['name']}."})
+    return s.to_dict()
 
 
 @app.post("/api/sessions/{sid}/example")

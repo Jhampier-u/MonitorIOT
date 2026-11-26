@@ -47,6 +47,8 @@ class Session:
     messages: list[dict] = field(default_factory=list)
     versions: list[Version] = field(default_factory=list)
     steps: list[dict] = field(default_factory=list)
+    documents: list[dict] = field(default_factory=list)  # {id, name, chars, text}
+    assumptions: list[str] = field(default_factory=list)
 
     def reset_steps(self) -> None:
         self.steps = [{**s, "status": "pending", "detail": None, "error": None} for s in WORKFLOW_STEPS]
@@ -80,6 +82,8 @@ class Session:
             "messages": self.messages,
             "steps": self.steps,
             "versions": [version_meta(v) for v in self.versions],
+            "documents": [{"id": d["id"], "name": d["name"], "chars": d["chars"]} for d in self.documents],
+            "assumptions": self.assumptions,
         }
 
 

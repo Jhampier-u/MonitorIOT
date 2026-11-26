@@ -86,6 +86,13 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .quick { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
 .quick button { background: #fff; border: 1px solid #c8daf0; color: var(--blue); border-radius: 10px; padding: 10px; font-weight: 600; }
 .quick button:hover:not(:disabled) { background: var(--blue-soft); }
+.chat-tools { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 8px 12px 0; }
+.doc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+.doc-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; background: #f5f7fa; border: 1px solid var(--line); border-radius: 99px; padding: 3px 4px 3px 10px; max-width: 220px; }
+.doc-chip button { border: none; background: none; color: var(--muted); font-size: 15px; line-height: 1; padding: 0 5px; border-radius: 50%; }
+.doc-chip button:hover:not(:disabled) { background: var(--bad-soft); color: var(--bad); }
+.generate { flex: none; border: 1px solid var(--blue); background: #fff; color: var(--blue); border-radius: 8px; padding: 5px 12px; font-weight: 600; font-size: 13px; }
+.generate:hover:not(:disabled) { background: var(--blue-soft); }
 .composer { display: flex; align-items: flex-end; gap: 8px; margin: 12px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; }
 .composer textarea { flex: 1; border: none; resize: none; padding: 8px 4px; max-height: 120px; outline: none; font-size: 14px; }
 .icon-btn { width: 34px; height: 34px; border-radius: 8px; border: none; background: none; color: var(--blue); font-size: 22px; line-height: 1; }

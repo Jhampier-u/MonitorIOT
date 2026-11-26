@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MonitorIoT:MonitoringArchitectureModel xmlns:MonitorIoT="http://www.uazuay.edu.ec/MonitorIoT" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmi:version="2.0" name="Greenhouse climate monitoring architecture" description="Edge-to-cloud monitoring architecture of a tomato greenhouse: climate and soil readings are published through MQTT to a cloud broker, stored in a cloud database and summarized every hour." author="Asistente Monitor-IoT">
+  <containsEntity xsi:type="MonitorIoT:PhysicalEntity" isPartOf="//@containsIoTSystem.0" id="1" name="Greenhouse" description="Tomato greenhouse." isGrouped="//@containsEntityCategory.0">
+    <hasProperty id="2" isBasedOn="//@containsEntityCategory.0/@hasPropertyTemplate.0" isIncluded="//@containsEntity.1/@containsResource.0/@containsTopic.0" hasRulePropertyToDataColumn="//@containsDataFlow.0/@containsDataMappingRule.0" name="airTemperature" />
+    <hasProperty id="3" isBasedOn="//@containsEntityCategory.0/@hasPropertyTemplate.1" isIncluded="//@containsEntity.1/@containsResource.0/@containsTopic.0" hasRulePropertyToDataColumn="//@containsDataFlow.0/@containsDataMappingRule.1" name="relativeHumidity" />
+    <containsComputingNode xsi:type="MonitorIoT:IoTGateway" isPartOf="//@containsIoTSystem.0" id="4" name="ESP32Gateway" description="Board that reads the sensors and publishes the readings." controls="//@containsEntity.0/@containsComputingNode.1 //@containsEntity.0/@containsSubPhysicalEntity.0/@containsComputingNode.0" gatewayType="Microcontroller">
+      <containsResource xsi:type="MonitorIoT:API" id="5" name="getAirClimate" hasLinkAppToAPI="//@containsLink.2" hasLinkAPIToIoTDevice="//@containsLink.0">
+        <containsReturnVariable ordinal="1" name="airTemperature" dataType="Float" returns="//@containsEntityCategory.0/@hasPropertyTemplate.0" />
+        <containsReturnVariable ordinal="2" name="relativeHumidity" dataType="Float" returns="//@containsEntityCategory.0/@hasPropertyTemplate.1" />
+      </containsResource>
+      <containsResource xsi:type="MonitorIoT:API" id="6" name="getSoilMoisture" hasLinkAppToAPI="//@containsLink.3" hasLinkAPIToIoTDevice="//@containsLink.1">
+        <containsReturnVariable ordinal="1" name="soilMoisture" dataType="Float" returns="//@containsEntityCategory.0/@hasPropertyTemplate.2" />
+      </containsResource>
+      <containsResource xsi:type="MonitorIoT:Application" id="7" name="climatePublisher" type="Embedded" hasLinkAppToAPI="//@containsLink.2 //@containsLink.3" hasLinkAppToTopic="//@containsLink.4" />
+      <containsResource xsi:type="MonitorIoT:NetworkInterface" id="8" name="ZigBeeRadio" connects="//@containsEntity.2" communicationTechnology="ZigBee" />
+      <containsResource xsi:type="MonitorIoT:NetworkInterface" id="9" name="WiFiAdapter" connects="//@containsEntity.3" />
+    </containsComputingNode>
+    <containsComputingNode xsi:type="MonitorIoT:Sensor" isPartOf="//@containsIoTSystem.0" id="10" name="AirTemperatureHumiditySensor" description="Air temperature and humidity sensor." isControlled="//@containsEntity.0/@containsComputingNode.0" hasLinkAPIToIoTDevice="//@containsLink.0" />
+    <containsSubPhysicalEntity isPartOf="//@containsIoTSystem.0" id="11" name="MainCropBed" isGrouped="//@containsEntityCategory.0">
+      <hasProperty id="12" isBasedOn="//@containsEntityCategory.0/@hasPropertyTemplate.2" isIncluded="//@containsEntity.1/@containsResource.0/@containsTopic.0" hasRulePropertyToDataColumn="//@containsDataFlow.0/@containsDataMappingRule.2" name="soilMoisture" />
+      <containsComputingNode xsi:type="MonitorIoT:Sensor" isPartOf="//@containsIoTSystem.0" id="13" name="SoilMoistureSensor" description="Capacitive soil moisture sensor." isControlled="//@containsEntity.0/@containsComputingNode.0" hasLinkAPIToIoTDevice="//@containsLink.1" />
+    </containsSubPhysicalEntity>
+  </containsEntity>
+  <containsEntity xsi:type="MonitorIoT:CloudNode" isPartOf="//@containsIoTSystem.0" id="14" name="AWSServer" description="Cloud server that receives, stores and summarizes the greenhouse data." serviceModel="IaaS" platform="Node.js, HiveMQ, PostgreSQL">
+    <containsResource xsi:type="MonitorIoT:Broker" isPartOf="//@containsIoTSystem.0" id="15" name="HiveMQ" usesProtocol="//@containsEntity.3/@containsProtocol.0">
+      <containsTopic incluyes="//@containsEntity.0/@hasProperty.0 //@containsEntity.0/@hasProperty.1 //@containsEntity.0/@containsSubPhysicalEntity.0/@hasProperty.0" id="16" name="greenhouse/climate" hasLinkServiceToTopic="//@containsLink.5" hasLinkAppToTopic="//@containsLink.4" />
+    </containsResource>
+    <containsResource xsi:type="MonitorIoT:Middleware" isPartOf="//@containsIoTSystem.0" id="17" name="NodeServer" usesProtocol="//@containsEntity.3/@containsProtocol.1">
+      <containsService id="18" name="saveClimateReadings" endPoint="/climate" method="POST" hasLinkServiceToDataTable="//@containsLink.6" hasLinkServiceToTopic="//@containsLink.5">
+        <containsParameter ordinal="1" name="airTemperature" dataType="Float" receives="//@containsEntityCategory.0/@hasPropertyTemplate.0" />
+        <containsParameter ordinal="2" name="relativeHumidity" dataType="Float" receives="//@containsEntityCategory.0/@hasPropertyTemplate.1" />
+        <containsParameter ordinal="3" name="soilMoisture" dataType="Float" receives="//@containsEntityCategory.0/@hasPropertyTemplate.2" />
+      </containsService>
+      <containsService id="19" name="saveHourlySummary" endPoint="/climate/hourly" method="POST" hasLinkServiceToDataTable="//@containsLink.7 //@containsLink.8" />
+    </containsResource>
+    <containsResource xsi:type="MonitorIoT:DataBase" isPartOf="//@containsIoTSystem.0" id="20" name="PostgreSQLCloud" uri="postgresql://example_user:example_password@db.example.com:5432/greenhouse" user="example_user" password="example_password" usesProtocol="//@containsEntity.3/@containsProtocol.2">
+      <containsDataTable name="ClimateReadings" persistenceType="Permanent" hasLinkServiceToDatable="//@containsLink.6 //@containsLink.7">
+        <composedOfDataColumn name="airTemperature" hasRulePropertyToDataColumn="//@containsDataFlow.0/@containsDataMappingRule.0" hasRuleAsSource="//@containsDataFlow.1/@containsDataMappingRule.0" dataType="Float" />
+        <composedOfDataColumn name="relativeHumidity" hasRulePropertyToDataColumn="//@containsDataFlow.0/@containsDataMappingRule.1" hasRuleAsSource="//@containsDataFlow.1/@containsDataMappingRule.1" dataType="Float" />
+        <composedOfDataColumn name="soilMoisture" hasRulePropertyToDataColumn="//@containsDataFlow.0/@containsDataMappingRule.2" hasRuleAsSource="//@containsDataFlow.1/@containsDataMappingRule.2" dataType="Float" />
+        <composedOfDataColumn name="dateTime" dataColumnType="MetaData" dataType="Date" formulaExpression="return new Date().toISOString();" />
+      </containsDataTable>
+      <containsDataTable name="HourlyClimateSummary" persistenceType="Permanent" hasLinkServiceToDatable="//@containsLink.8">
+        <composedOfDataColumn name="averageTemperature" hasRuleAsDestination="//@containsDataFlow.1/@containsDataMappingRule.0" dataType="Float" />
+        <composedOfDataColumn name="averageHumidity" hasRuleAsDestination="//@containsDataFlow.1/@containsDataMappingRule.1" dataType="Float" />
+        <composedOfDataColumn name="minimumSoilMoisture" hasRuleAsDestination="//@containsDataFlow.1/@containsDataMappingRule.2" dataType="Float" />
+        <composedOfDataColumn name="hour" dataColumnType="MetaData" dataType="Date" formulaExpression="return new Date().toISOString();" />
+      </containsDataTable>
+    </containsResource>
+    <containsResource xsi:type="MonitorIoT:NetworkInterface" id="21" name="EthernetAdapter" connects="//@containsEntity.3" communicationTechnology="Ethernet" />
+  </containsEntity>
+  <containsEntity xsi:type="MonitorIoT:Network" isPartOf="//@containsIoTSystem.0" id="22" name="ZigBeeNetwork" description="ZigBee network between the sensors and the gateway." isConnected="//@containsEntity.0/@containsComputingNode.0/@containsResource.3" />
+  <containsEntity xsi:type="MonitorIoT:Network" isPartOf="//@containsIoTSystem.0" id="23" name="Internet" description="Connection between the greenhouse and the cloud." isConnected="//@containsEntity.0/@containsComputingNode.0/@containsResource.4 //@containsEntity.1/@containsResource.3">
+    <containsProtocol isUsedByMiddleware="//@containsEntity.1/@containsResource.0" id="24" name="MQTT" port="8883" />
+    <containsProtocol isUsedByMiddleware="//@containsEntity.1/@containsResource.1" id="25" name="HTTPS" port="443" />
+    <containsProtocol isUsedByDataStore="//@containsEntity.1/@containsResource.2" id="26" name="PostgreSQL" port="5432" />
+  </containsEntity>
+  <containsIoTSystem isComposedOf="//@containsEntity.0 //@containsEntity.0/@containsSubPhysicalEntity.0 //@containsEntity.0/@containsComputingNode.0 //@containsEntity.0/@containsComputingNode.1 //@containsEntity.0/@containsSubPhysicalEntity.0/@containsComputingNode.0 //@containsEntity.1 //@containsEntity.1/@containsResource.2 //@containsEntity.1/@containsResource.0 //@containsEntity.1/@containsResource.1 //@containsEntity.2 //@containsEntity.3" id="27" name="GreenhouseMonitoring" description="Monitoring of the climate and soil of a tomato greenhouse." domain="Agriculture" />
+  <containsDataFlow id="28" description="Greenhouse climate data collection" isSupported="//@containsLink.0 //@containsLink.1 //@containsLink.2 //@containsLink.3 //@containsLink.4 //@containsLink.5 //@containsLink.6" unitOfTime="Minute" flowExecutionTimeInterval="5">
+    <containsDataMappingRule xsi:type="MonitorIoT:PropertyToDataColumn" id="29" relatesColumn="//@containsEntity.1/@containsResource.2/@containsDataTable.0/@composedOfDataColumn.0" relatesSpecificProperty="//@containsEntity.0/@hasProperty.0" />
+    <containsDataMappingRule xsi:type="MonitorIoT:PropertyToDataColumn" id="30" relatesColumn="//@containsEntity.1/@containsResource.2/@containsDataTable.0/@composedOfDataColumn.1" relatesSpecificProperty="//@containsEntity.0/@hasProperty.1" />
+    <containsDataMappingRule xsi:type="MonitorIoT:PropertyToDataColumn" id="31" relatesColumn="//@containsEntity.1/@containsResource.2/@containsDataTable.0/@composedOfDataColumn.2" relatesSpecificProperty="//@containsEntity.0/@containsSubPhysicalEntity.0/@hasProperty.0" />
+  </containsDataFlow>
+  <containsDataFlow id="32" description="Hourly climate summary aggregation" isSupported="//@containsLink.7 //@containsLink.8" dataFlowType="DataAggregationFlow" communicationType="Synchronous" unitOfTime="Hour" flowExecutionTimeInterval="1">
+    <containsDataMappingRule xsi:type="MonitorIoT:DataColumnToDataColumn" id="33" aggregationOperation="Mean" relatesSourceColumn="//@containsEntity.1/@containsResource.2/@containsDataTable.0/@composedOfDataColumn.0" relatesDestinationColumn="//@containsEntity.1/@containsResource.2/@containsDataTable.1/@composedOfDataColumn.0" />
+    <containsDataMappingRule xsi:type="MonitorIoT:DataColumnToDataColumn" id="34" aggregationOperation="Mean" relatesSourceColumn="//@containsEntity.1/@containsResource.2/@containsDataTable.0/@composedOfDataColumn.1" relatesDestinationColumn="//@containsEntity.1/@containsResource.2/@containsDataTable.1/@composedOfDataColumn.1" />
+    <containsDataMappingRule xsi:type="MonitorIoT:DataColumnToDataColumn" id="35" aggregationOperation="Minimum" relatesSourceColumn="//@containsEntity.1/@containsResource.2/@containsDataTable.0/@composedOfDataColumn.2" relatesDestinationColumn="//@containsEntity.1/@containsResource.2/@containsDataTable.1/@composedOfDataColumn.2" />
+  </containsDataFlow>
+  <containsLink xsi:type="MonitorIoT:LinkAPIToIoTDevice" supports="//@containsDataFlow.0" id="36" linksIoTDevice="//@containsEntity.0/@containsComputingNode.1" linksAPI="//@containsEntity.0/@containsComputingNode.0/@containsResource.0" />
+  <containsLink xsi:type="MonitorIoT:LinkAPIToIoTDevice" supports="//@containsDataFlow.0" id="37" linksIoTDevice="//@containsEntity.0/@containsSubPhysicalEntity.0/@containsComputingNode.0" linksAPI="//@containsEntity.0/@containsComputingNode.0/@containsResource.1" />
+  <containsLink xsi:type="MonitorIoT:LinkAppToAPI" supports="//@containsDataFlow.0" previousLink="//@containsLink.0" id="38" linksAPI="//@containsEntity.0/@containsComputingNode.0/@containsResource.0" linksApp="//@containsEntity.0/@containsComputingNode.0/@containsResource.2" />
+  <containsLink xsi:type="MonitorIoT:LinkAppToAPI" supports="//@containsDataFlow.0" previousLink="//@containsLink.1" id="39" linksAPI="//@containsEntity.0/@containsComputingNode.0/@containsResource.1" linksApp="//@containsEntity.0/@containsComputingNode.0/@containsResource.2" />
+  <containsLink xsi:type="MonitorIoT:LinkAppToTopic" supports="//@containsDataFlow.0" previousLink="//@containsLink.2 //@containsLink.3" id="40" linksTopic="//@containsEntity.1/@containsResource.0/@containsTopic.0" linksApplication="//@containsEntity.0/@containsComputingNode.0/@containsResource.2" />
+  <containsLink xsi:type="MonitorIoT:LinkServiceToTopic" supports="//@containsDataFlow.0" previousLink="//@containsLink.4" id="41" linksService="//@containsEntity.1/@containsResource.1/@containsService.0" linksTopic="//@containsEntity.1/@containsResource.0/@containsTopic.0" type="Pull" />
+  <containsLink xsi:type="MonitorIoT:LinkServiceToDataTable" supports="//@containsDataFlow.0" previousLink="//@containsLink.5" id="42" linkService="//@containsEntity.1/@containsResource.1/@containsService.0" linksDataTable="//@containsEntity.1/@containsResource.2/@containsDataTable.0" type="Insert" />
+  <containsLink xsi:type="MonitorIoT:LinkServiceToDataTable" supports="//@containsDataFlow.1" id="43" linkService="//@containsEntity.1/@containsResource.1/@containsService.1" linksDataTable="//@containsEntity.1/@containsResource.2/@containsDataTable.0" />
+  <containsLink xsi:type="MonitorIoT:LinkServiceToDataTable" supports="//@containsDataFlow.1" previousLink="//@containsLink.7" id="44" linkService="//@containsEntity.1/@containsResource.1/@containsService.1" linksDataTable="//@containsEntity.1/@containsResource.2/@containsDataTable.1" type="Insert" />
+  <containsEntityCategory id="45" name="CropSpace" description="Spaces where crops grow." groups="//@containsEntity.0 //@containsEntity.0/@containsSubPhysicalEntity.0">
+    <hasPropertyTemplate id="46" name="airTemperature" definition="Air temperature." isParticularized="//@containsEntity.0/@hasProperty.0" isReturned="//@containsEntity.0/@containsComputingNode.0/@containsResource.0/@containsReturnVariable.0" isReceived="//@containsEntity.1/@containsResource.1/@containsService.0/@containsParameter.0" isMeasured="//@containsMeasurementUnit.0" propertyType="Telemetry" dataType="Float" />
+    <hasPropertyTemplate id="47" name="relativeHumidity" definition="Relative humidity of the air." isParticularized="//@containsEntity.0/@hasProperty.1" isReturned="//@containsEntity.0/@containsComputingNode.0/@containsResource.0/@containsReturnVariable.1" isReceived="//@containsEntity.1/@containsResource.1/@containsService.0/@containsParameter.1" isMeasured="//@containsMeasurementUnit.1" propertyType="Telemetry" dataType="Float" />
+    <hasPropertyTemplate id="48" name="soilMoisture" definition="Volumetric water content of the soil." isParticularized="//@containsEntity.0/@containsSubPhysicalEntity.0/@hasProperty.0" isReturned="//@containsEntity.0/@containsComputingNode.0/@containsResource.1/@containsReturnVariable.0" isReceived="//@containsEntity.1/@containsResource.1/@containsService.0/@containsParameter.2" isMeasured="//@containsMeasurementUnit.1" propertyType="Telemetry" dataType="Float" />
+  </containsEntityCategory>
+  <containsMeasurementUnit id="49" name="DegreeCelsius" measures="//@containsEntityCategory.0/@hasPropertyTemplate.0" />
+  <containsMeasurementUnit id="50" name="Percent" measures="//@containsEntityCategory.0/@hasPropertyTemplate.1 //@containsEntityCategory.0/@hasPropertyTemplate.2" />
+</MonitorIoT:MonitoringArchitectureModel>
+

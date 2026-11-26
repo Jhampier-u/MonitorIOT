@@ -23,6 +23,8 @@ Ejemplo mínimo:
 """
 from __future__ import annotations
 
+import re
+
 from .issues import Issue, error
 from .metamodel import Metamodel
 from .model import MObject, Model
@@ -72,7 +74,7 @@ def build_model(spec: dict, mm: Metamodel, assign_ids: bool = True) -> Model:
                 issues.append(error("UNKNOWN_FEATURE", f"La clase {cls} no tiene el dato '{name}'.", label))
                 continue
             if f.kind == "attribute":
-                obj.attrs[name] = value
+                obj.attrs[name] = _coerce(f.type, value)
             elif f.containment:
                 items = value if isinstance(value, list) else [value]
                 for i, child in enumerate(items):
@@ -112,6 +114,22 @@ def build_model(spec: dict, mm: Metamodel, assign_ids: bool = True) -> Model:
     if assign_ids:
         _assign_ids(model)
     return model
+
+
+def _coerce(type_name: str, value):
+    """Corrige diferencias de tipo inofensivas que suele cometer un LLM ("1883" en vez de 1883).
+    Lo que no se pueda convertir se deja igual y lo informa el validador."""
+    if isinstance(value, str):
+        v = value.strip()
+        if type_name in ("EInt", "ELong") and re.fullmatch(r"-?\d+", v):
+            return int(v)
+        if type_name in ("EDouble", "EFloat") and re.fullmatch(r"-?\d+(\.\d+)?", v):
+            return float(v)
+        if type_name == "EBoolean" and v.lower() in ("true", "false"):
+            return v.lower() == "true"
+    if type_name == "EString" and isinstance(value, (int, float)) and not isinstance(value, bool):
+        return str(value)
+    return value
 
 
 def complete_opposites(model: Model) -> None:

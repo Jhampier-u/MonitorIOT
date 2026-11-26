@@ -20,11 +20,11 @@ El proyecto se entrega en tres avances.
 | Avance | Contenido | Estado |
 |---|---|---|
 | **1. Base técnica** | Lector del metamodelo, generador y validador XMI, interfaz web (chat, workflow y visor), caso de ejemplo del artículo | ✅ Entregado |
-| **2. Agente GLM 4.6** | El agente genera el modelo desde el caso del usuario, documentos PDF/DOCX/TXT, aclaraciones, ajustes por chat | ⏳ Pendiente |
+| **2. Agente GLM 4.6** | El agente genera el modelo desde el caso del usuario, documentos PDF/DOCX/TXT, aclaraciones, supuestos, corrección automática y ajustes por chat | ✅ Entregado (probado con GLM simulado) |
 | **3. Pulido y despliegue** | Vistas de sistema, redes y categorías, casos de prueba, evaluación TAM, publicación con HTTPS | ⏳ Pendiente |
 
-Detalle del Avance 1: [docs/AVANCE_1.md](docs/AVANCE_1.md) ·
-Presentación: [docs/presentacion/Avance1_Asistente_Monitor-IoT.pptx](docs/presentacion/Avance1_Asistente_Monitor-IoT.pptx)
+Detalle de cada avance: [Avance 1](docs/AVANCE_1.md) · [Avance 2](docs/AVANCE_2.md) ·
+Presentación del Avance 1: [docs/presentacion/Avance1_Asistente_Monitor-IoT.pptx](docs/presentacion/Avance1_Asistente_Monitor-IoT.pptx)
 
 ---
 
@@ -32,9 +32,10 @@ Presentación: [docs/presentacion/Avance1_Asistente_Monitor-IoT.pptx](docs/prese
 
 | Parte | Tecnología |
 |---|---|
-| Backend | Python 3.11 o superior, FastAPI, Uvicorn |
+| Backend | Python 3.11 o superior, FastAPI, Uvicorn, pypdf y python-docx (lectura de documentos) |
 | Frontend | Node.js 18 o superior, React 18, Vite 5, TypeScript, Cytoscape.js |
-| Modelo de lenguaje | GLM 4.6 (Z.ai) a través de su API compatible con OpenAI |
+| Modelo de lenguaje | GLM 4.6 a través de su API compatible con OpenAI (Z.ai u OpenRouter) |
+| Especialización del agente | Instrucciones con ejemplos: referencia del metamodelo generada desde el `.ecore` + casos de ejemplo |
 | Metamodelo | `tesismetamodelo.ecore` (espacio de nombres `http://www.uazuay.edu.ec/MonitorIoT`) |
 | Formato de salida | XMI 2.0, extensiones `.MonitorIoT` o `.xmi` |
 | Verificación opcional con EMF | Java 11 o superior y los jars de EMF de Obeo Designer |
@@ -51,11 +52,16 @@ backend/                  API en Python (FastAPI)
   app/xmi.py              Escritor y lector XMI compatibles con Obeo Designer
   app/validator.py        Validador independiente: metamodelo + coherencia del monitoreo
   app/sessions.py         Sesiones, versiones del modelo y pasos del workflow
-  app/agent/              Agente (workflow de 6 pasos) y capa intermedia hacia GLM 4.6
+  app/exporter.py         Modelo → especificación JSON (para modificar modelos por chat)
+  app/documents.py        Texto de documentos PDF, DOCX y TXT
+  app/agent/agent.py      Agente: workflow de 6 pasos, corrección automática y cambios por chat
+  app/agent/prompts.py    Especialización: reglas de modelado, referencia del metamodelo y ejemplos
+  app/agent/llm.py        Capa intermedia hacia GLM 4.6 (Z.ai, OpenRouter u otro compatible)
   app/knowledge/          Metamodelo y casos de ejemplo en inglés
   tests/                  Pruebas automáticas
 frontend/                 Interfaz web: chat, workflow y visor gráfico
 tools/emf-check/          Verificación de un XMI con EMF real
+tools/mock-glm/           Servidor que imita la API de GLM para probar sin clave
 docs/                     Documentación y presentación de cada avance
 ```
 
@@ -136,16 +142,36 @@ python -m uvicorn app.main:app --port 8000
 
 Abrir **http://localhost:8000** en el navegador.
 
-### 6. (Opcional) Conectar GLM 4.6
+### 6. Conectar GLM 4.6 (necesario para el agente)
 
 Sin clave, el sistema funciona en **modo demostración**: el chat responde con instrucciones,
 se puede cargar el caso de ejemplo y se pueden abrir XMI existentes. Para activar el agente:
 
 1. Copiar `backend/.env.example` como `backend/.env`.
-2. Escribir la clave en `GLM_API_KEY=` (se obtiene en https://z.ai).
+2. Completar la clave y el proveedor:
+
+   | Proveedor | `GLM_API_KEY` | `GLM_BASE_URL` | `GLM_MODEL` |
+   |---|---|---|---|
+   | Z.ai (por defecto) | clave de https://z.ai | `https://api.z.ai/api/paas/v4` | `glm-4.6` |
+   | OpenRouter | clave de https://openrouter.ai | `https://openrouter.ai/api/v1` | `z-ai/glm-4.6` |
+
+   Opcionales: `GLM_TIMEOUT` (segundos por llamada, 300), `GLM_MAX_TOKENS` (32000) y
+   `GLM_THINKING=disabled` para respuestas más rápidas en Z.ai.
 3. Reiniciar el backend. El chat mostrará "Agente: glm-4.6" en lugar de "Modo demostración".
 
 El archivo `.env` está en `.gitignore`: **nunca** debe subirse al repositorio.
+
+#### Probar el agente sin clave (GLM simulado)
+
+`tools/mock-glm` imita la API de GLM con respuestas fijas: siempre modela el caso del adulto
+mayor. Sirve para probar la interfaz y el workflow, no la calidad del modelo de lenguaje.
+
+```bash
+python -m uvicorn mock_glm:app --app-dir tools/mock-glm --port 8099
+```
+
+Y en `backend/.env`: `GLM_API_KEY=simulado`, `GLM_BASE_URL=http://127.0.0.1:8099`,
+`GLM_MODEL=glm-4.6-simulado`. Iniciar el backend en otra terminal.
 
 ---
 
@@ -161,7 +187,21 @@ El archivo `.env` está en `.gitignore`: **nunca** debe subirse al repositorio.
    original) para ver cómo se informan sus errores. Al descargar un modelo inválido, el sistema
    advierte antes.
 
-Un XMI de ejemplo ya generado está en `docs/ejemplos/EmergencyCase.MonitorIoT`.
+Hay XMI de ejemplo ya generados en `docs/ejemplos/`.
+
+## Qué probar en el Avance 2 (agente)
+
+Con `backend/.env` configurado (GLM real o simulado):
+
+1. Adjuntar con el botón **+** uno o varios documentos PDF, DOCX o TXT con la descripción del caso;
+   aparecen sobre el campo de mensaje y se pueden quitar con **×**.
+2. Describir el caso en el chat. Si falta información, el agente pregunta.
+3. Responder, o pulsar **Generar modelo** para que complete lo que falte con supuestos visibles.
+4. Seguir el workflow: cada paso muestra qué identificó o modeló el agente (botón *Ver detalle*).
+   Si el validador encuentra errores, el paso 5 muestra cómo el agente los corrige.
+5. Pedir cambios por chat, por ejemplo *"agrega un sensor de humedad al dormitorio"*: se crea una
+   versión nueva; las anteriores se pueden ver y descargar desde el selector de versiones.
+6. También se pueden pedir cambios sobre un XMI abierto con el botón **+**.
 
 ---
 
@@ -218,4 +258,7 @@ asigna los identificadores. Ver el ejemplo completo en
 | `python` no se reconoce | Reinstalar Python marcando *Add Python to PATH*, o usar `py` en Windows / `python3` en macOS y Linux |
 | `ModuleNotFoundError: fastapi` | Activar el entorno virtual antes de iniciar el backend |
 | El puerto 8000 está ocupado | Iniciar con `--port 8001` y abrir http://localhost:8001 |
-| El chat dice "modo demostración" | Es lo esperado sin `GLM_API_KEY` en `backend/.env` |
+| El chat dice "modo demostración" | Es lo esperado sin `GLM_API_KEY` en `backend/.env`; si ya la puso, reinicie el backend |
+| "La clave de acceso a GLM 4.6 no es válida" | Revise `GLM_API_KEY` y que `GLM_BASE_URL` corresponda al proveedor de esa clave |
+| El agente tarda varios minutos | Es normal en casos grandes (4 llamadas a GLM o más). Pruebe `GLM_THINKING=disabled` |
+| "Un documento no contiene texto" | El PDF es una imagen escaneada; copie el texto en un TXT o en el chat |

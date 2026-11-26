@@ -19,24 +19,33 @@ class LLMError(Exception):
 class LLMClient(Protocol):
     name: str
 
-    async def chat(self, messages: list[dict], temperature: float = 0.3) -> str: ...
+    async def chat(self, messages: list[dict], temperature: float = 0.3, json_mode: bool = False) -> str: ...
 
 
 class OpenAICompatibleClient:
-    def __init__(self, api_key: str, base_url: str, model: str, timeout: float = 120.0):
+    def __init__(self, api_key: str, base_url: str, model: str, timeout: float = 300.0,
+                 max_tokens: int = 32000, thinking: str | None = None):
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.name = model
         self.timeout = timeout
+        self.max_tokens = max_tokens
+        self.thinking = thinking  # "enabled" | "disabled" | None (valor por defecto del proveedor)
 
-    async def chat(self, messages: list[dict], temperature: float = 0.3) -> str:
+    async def chat(self, messages: list[dict], temperature: float = 0.3, json_mode: bool = False) -> str:
+        body: dict = {"model": self.model, "messages": messages, "temperature": temperature,
+                      "max_tokens": self.max_tokens}
+        if json_mode:
+            body["response_format"] = {"type": "json_object"}
+        if self.thinking:
+            body["thinking"] = {"type": self.thinking}
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 r = await client.post(
                     f"{self.base_url}/chat/completions",
                     headers={"Authorization": f"Bearer {self.api_key}"},
-                    json={"model": self.model, "messages": messages, "temperature": temperature},
+                    json=body,
                 )
         except httpx.TimeoutException as e:
             raise LLMError("El modelo de lenguaje tardó demasiado en responder. Puede reintentar.") from e
@@ -47,9 +56,12 @@ class OpenAICompatibleClient:
         if r.status_code == 429:
             raise LLMError("Se alcanzó el límite de uso del modelo de lenguaje. Espere un momento y reintente.")
         if r.status_code >= 400:
-            raise LLMError(f"El modelo de lenguaje devolvió un error ({r.status_code}). Puede reintentar.")
+            raise LLMError(f"El modelo de lenguaje devolvió un error ({r.status_code}): {r.text[:200]}. Puede reintentar.")
         try:
-            return r.json()["choices"][0]["message"]["content"]
+            content = r.json()["choices"][0]["message"]["content"]
+            if not content:
+                raise LLMError("El modelo de lenguaje devolvió una respuesta vacía. Puede reintentar.")
+            return content
         except (KeyError, IndexError, ValueError) as e:
             raise LLMError("La respuesta del modelo de lenguaje no tiene el formato esperado.") from e
 
@@ -63,4 +75,7 @@ def get_llm_client() -> LLMClient | None:
         api_key=key,
         base_url=os.getenv("GLM_BASE_URL", "https://api.z.ai/api/paas/v4"),
         model=os.getenv("GLM_MODEL", "glm-4.6"),
+        timeout=float(os.getenv("GLM_TIMEOUT", "300")),
+        max_tokens=int(os.getenv("GLM_MAX_TOKENS", "32000")),
+        thinking=os.getenv("GLM_THINKING", "").strip() or None,
     )

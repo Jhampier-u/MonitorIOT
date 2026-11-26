@@ -1,0 +1,160 @@
+{
+  "name": "Greenhouse climate monitoring architecture",
+  "description": "Edge-to-cloud monitoring architecture of a tomato greenhouse: climate and soil readings are published through MQTT to a cloud broker, stored in a cloud database and summarized every hour.",
+  "author": "Asistente Monitor-IoT",
+  "containsIoTSystem": [
+    {
+      "key": "greenhouseSystem", "name": "GreenhouseMonitoring", "domain": "Agriculture",
+      "description": "Monitoring of the climate and soil of a tomato greenhouse.",
+      "isComposedOf": ["greenhouse", "cropBed", "esp32", "airSensor", "soilSensor", "aws", "cloudDb", "hivemq", "nodeServer", "zigbee", "internet"]
+    }
+  ],
+  "containsMeasurementUnit": [
+    {"key": "celsius", "name": "DegreeCelsius"},
+    {"key": "percent", "name": "Percent"}
+  ],
+  "containsEntityCategory": [
+    {
+      "name": "CropSpace", "description": "Spaces where crops grow.",
+      "groups": ["greenhouse", "cropBed"],
+      "hasPropertyTemplate": [
+        {"key": "tplTemp", "name": "airTemperature", "definition": "Air temperature.", "propertyType": "Telemetry", "dataType": "Float", "isMeasured": "celsius"},
+        {"key": "tplHum", "name": "relativeHumidity", "definition": "Relative humidity of the air.", "propertyType": "Telemetry", "dataType": "Float", "isMeasured": "percent"},
+        {"key": "tplSoil", "name": "soilMoisture", "definition": "Volumetric water content of the soil.", "propertyType": "Telemetry", "dataType": "Float", "isMeasured": "percent"}
+      ]
+    }
+  ],
+  "containsEntity": [
+    {
+      "eClass": "PhysicalEntity", "key": "greenhouse", "name": "Greenhouse",
+      "description": "Tomato greenhouse.",
+      "hasProperty": [
+        {"key": "propTemp", "name": "airTemperature", "isBasedOn": "tplTemp"},
+        {"key": "propHum", "name": "relativeHumidity", "isBasedOn": "tplHum"}
+      ],
+      "containsComputingNode": [
+        {
+          "eClass": "IoTGateway", "key": "esp32", "name": "ESP32Gateway", "gatewayType": "Microcontroller",
+          "description": "Board that reads the sensors and publishes the readings.",
+          "controls": ["airSensor", "soilSensor"],
+          "containsResource": [
+            {
+              "eClass": "API", "key": "apiAir", "name": "getAirClimate",
+              "containsReturnVariable": [
+                {"ordinal": 1, "name": "airTemperature", "dataType": "Float", "returns": "tplTemp"},
+                {"ordinal": 2, "name": "relativeHumidity", "dataType": "Float", "returns": "tplHum"}
+              ]
+            },
+            {
+              "eClass": "API", "key": "apiSoil", "name": "getSoilMoisture",
+              "containsReturnVariable": [{"ordinal": 1, "name": "soilMoisture", "dataType": "Float", "returns": "tplSoil"}]
+            },
+            {"eClass": "Application", "key": "climateApp", "name": "climatePublisher", "type": "Embedded"},
+            {"eClass": "NetworkInterface", "name": "ZigBeeRadio", "communicationTechnology": "ZigBee", "connects": "zigbee"},
+            {"eClass": "NetworkInterface", "name": "WiFiAdapter", "communicationTechnology": "Wifi", "connects": "internet"}
+          ]
+        },
+        {"eClass": "Sensor", "key": "airSensor", "name": "AirTemperatureHumiditySensor", "description": "Air temperature and humidity sensor."}
+      ],
+      "containsSubPhysicalEntity": [
+        {
+          "key": "cropBed", "name": "MainCropBed",
+          "hasProperty": [{"key": "propSoil", "name": "soilMoisture", "isBasedOn": "tplSoil"}],
+          "containsComputingNode": [
+            {"eClass": "Sensor", "key": "soilSensor", "name": "SoilMoistureSensor", "description": "Capacitive soil moisture sensor."}
+          ]
+        }
+      ]
+    },
+    {
+      "eClass": "CloudNode", "key": "aws", "name": "AWSServer", "serviceModel": "IaaS", "platform": "Node.js, HiveMQ, PostgreSQL",
+      "description": "Cloud server that receives, stores and summarizes the greenhouse data.",
+      "containsResource": [
+        {
+          "eClass": "Broker", "key": "hivemq", "name": "HiveMQ", "usesProtocol": ["mqtt"],
+          "containsTopic": [{"key": "topicClimate", "name": "greenhouse/climate", "incluyes": ["propTemp", "propHum", "propSoil"]}]
+        },
+        {
+          "eClass": "Middleware", "key": "nodeServer", "name": "NodeServer", "usesProtocol": ["https"],
+          "containsService": [
+            {"key": "svcSave", "name": "saveClimateReadings", "endPoint": "/climate", "method": "POST",
+             "containsParameter": [
+               {"ordinal": 1, "name": "airTemperature", "dataType": "Float", "receives": "tplTemp"},
+               {"ordinal": 2, "name": "relativeHumidity", "dataType": "Float", "receives": "tplHum"},
+               {"ordinal": 3, "name": "soilMoisture", "dataType": "Float", "receives": "tplSoil"}
+             ]},
+            {"key": "svcHourly", "name": "saveHourlySummary", "endPoint": "/climate/hourly", "method": "POST"}
+          ]
+        },
+        {
+          "eClass": "DataBase", "key": "cloudDb", "name": "PostgreSQLCloud",
+          "uri": "postgresql://example_user:example_password@db.example.com:5432/greenhouse",
+          "user": "example_user", "password": "example_password", "usesProtocol": "pg",
+          "containsDataTable": [
+            {
+              "key": "tblReadings", "name": "ClimateReadings", "persistenceType": "Permanent",
+              "composedOfDataColumn": [
+                {"key": "colTemp", "name": "airTemperature", "dataType": "Float"},
+                {"key": "colHum", "name": "relativeHumidity", "dataType": "Float"},
+                {"key": "colSoil", "name": "soilMoisture", "dataType": "Float"},
+                {"name": "dateTime", "dataColumnType": "MetaData", "dataType": "Date", "formulaExpression": "return new Date().toISOString();"}
+              ]
+            },
+            {
+              "key": "tblHourly", "name": "HourlyClimateSummary", "persistenceType": "Permanent",
+              "composedOfDataColumn": [
+                {"key": "colAvgTemp", "name": "averageTemperature", "dataType": "Float"},
+                {"key": "colAvgHum", "name": "averageHumidity", "dataType": "Float"},
+                {"key": "colMinSoil", "name": "minimumSoilMoisture", "dataType": "Float"},
+                {"name": "hour", "dataColumnType": "MetaData", "dataType": "Date", "formulaExpression": "return new Date().toISOString();"}
+              ]
+            }
+          ]
+        },
+        {"eClass": "NetworkInterface", "name": "EthernetAdapter", "communicationTechnology": "Ethernet", "connects": "internet"}
+      ]
+    },
+    {"eClass": "Network", "key": "zigbee", "name": "ZigBeeNetwork", "description": "ZigBee network between the sensors and the gateway."},
+    {
+      "eClass": "Network", "key": "internet", "name": "Internet", "description": "Connection between the greenhouse and the cloud.",
+      "containsProtocol": [
+        {"key": "mqtt", "name": "MQTT", "port": 8883},
+        {"key": "https", "name": "HTTPS", "port": 443},
+        {"key": "pg", "name": "PostgreSQL", "port": 5432}
+      ]
+    }
+  ],
+  "containsDataFlow": [
+    {
+      "key": "flowClimate", "description": "Greenhouse climate data collection",
+      "dataFlowType": "DataCollectionFlow", "communicationType": "Asynchronous",
+      "flowExecutionTimeInterval": 5, "unitOfTime": "Minute",
+      "containsDataMappingRule": [
+        {"eClass": "PropertyToDataColumn", "relatesSpecificProperty": "propTemp", "relatesColumn": "colTemp"},
+        {"eClass": "PropertyToDataColumn", "relatesSpecificProperty": "propHum", "relatesColumn": "colHum"},
+        {"eClass": "PropertyToDataColumn", "relatesSpecificProperty": "propSoil", "relatesColumn": "colSoil"}
+      ]
+    },
+    {
+      "key": "flowHourly", "description": "Hourly climate summary aggregation",
+      "dataFlowType": "DataAggregationFlow", "communicationType": "Synchronous",
+      "flowExecutionTimeInterval": 1, "unitOfTime": "Hour",
+      "containsDataMappingRule": [
+        {"eClass": "DataColumnToDataColumn", "aggregationOperation": "Mean", "relatesSourceColumn": "colTemp", "relatesDestinationColumn": "colAvgTemp"},
+        {"eClass": "DataColumnToDataColumn", "aggregationOperation": "Mean", "relatesSourceColumn": "colHum", "relatesDestinationColumn": "colAvgHum"},
+        {"eClass": "DataColumnToDataColumn", "aggregationOperation": "Minimum", "relatesSourceColumn": "colSoil", "relatesDestinationColumn": "colMinSoil"}
+      ]
+    }
+  ],
+  "containsLink": [
+    {"eClass": "LinkAPIToIoTDevice", "key": "g1", "supports": "flowClimate", "linksIoTDevice": "airSensor", "linksAPI": "apiAir"},
+    {"eClass": "LinkAPIToIoTDevice", "key": "g2", "supports": "flowClimate", "linksIoTDevice": "soilSensor", "linksAPI": "apiSoil"},
+    {"eClass": "LinkAppToAPI", "key": "g3", "supports": "flowClimate", "previousLink": "g1", "linksAPI": "apiAir", "linksApp": "climateApp"},
+    {"eClass": "LinkAppToAPI", "key": "g4", "supports": "flowClimate", "previousLink": "g2", "linksAPI": "apiSoil", "linksApp": "climateApp"},
+    {"eClass": "LinkAppToTopic", "key": "g5", "supports": "flowClimate", "previousLink": ["g3", "g4"], "linksApplication": "climateApp", "linksTopic": "topicClimate", "type": "Push"},
+    {"eClass": "LinkServiceToTopic", "key": "g6", "supports": "flowClimate", "previousLink": "g5", "linksService": "svcSave", "linksTopic": "topicClimate", "type": "Pull"},
+    {"eClass": "LinkServiceToDataTable", "key": "g7", "supports": "flowClimate", "previousLink": "g6", "linkService": "svcSave", "linksDataTable": "tblReadings", "type": "Insert"},
+    {"eClass": "LinkServiceToDataTable", "key": "g8", "supports": "flowHourly", "linkService": "svcHourly", "linksDataTable": "tblReadings", "type": "Select"},
+    {"eClass": "LinkServiceToDataTable", "key": "g9", "supports": "flowHourly", "previousLink": "g8", "linkService": "svcHourly", "linksDataTable": "tblHourly", "type": "Insert"}
+  ]
+}
