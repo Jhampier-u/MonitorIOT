@@ -137,7 +137,8 @@ async def upload_xmi(sid: str, file: UploadFile = File(...)):
 @app.get("/api/sessions/{sid}/versions/{n}")
 def get_version(sid: str, n: int):
     v = _version(_session(sid), n)
-    return {**version_meta(v), "validation": v.validation, "summary": v.summary, "model": v.model_json, "xmi": v.xmi}
+    return {**version_meta(v), "validation": v.validation, "summary": v.summary, "model": v.model_json,
+            "xmi": v.xmi, "stages": v.stages}
 
 
 @app.get("/api/sessions/{sid}/versions/{n}/download")

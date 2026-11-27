@@ -70,8 +70,9 @@ export default function ChatPanel(props: Props) {
               {m.content}
             </div>
           ) : (
-            <div key={i} className={`msg ${m.role}`}>
+            <div key={i} className={`msg ${m.role} ${m.kind ?? ""}`}>
               {m.kind === "example" && <div className="msg-tag">Caso de ejemplo</div>}
+              {m.kind === "interpretation" && <div className="msg-tag">Paso 1 · Interpretación del caso</div>}
               <Markdown text={m.content} />
             </div>
           ),

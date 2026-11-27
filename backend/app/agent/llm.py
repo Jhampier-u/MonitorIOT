@@ -1,8 +1,9 @@
 """Capa intermedia hacia el modelo de lenguaje (respuesta a los riesgos R001 y R011).
 
-El agente solo conoce la interfaz `LLMClient`. GLM 4.6 se usa a través de su API
-compatible con OpenAI (Z.ai). Cambiar de proveedor o de versión del modelo es cuestión
-de configurar otras variables de entorno, sin tocar el agente.
+El agente solo conoce la interfaz `LLMClient`. Hay dos implementaciones:
+- `OpenAICompatibleClient`: GLM en Z.ai, OpenRouter o cualquier API compatible con OpenAI.
+- `OllamaClient`: modelos abiertos que corren en la propia máquina con Ollama (GLM-4 9B, Qwen...).
+Cambiar de proveedor o de modelo es cuestión de configurar variables de entorno, sin tocar el agente.
 """
 from __future__ import annotations
 
@@ -66,8 +67,51 @@ class OpenAICompatibleClient:
             raise LLMError("La respuesta del modelo de lenguaje no tiene el formato esperado.") from e
 
 
+class OllamaClient:
+    """Modelo local servido por Ollama (API nativa, que permite fijar el tamaño de contexto)."""
+
+    def __init__(self, model: str, base_url: str = "http://127.0.0.1:11434", num_ctx: int = 32768,
+                 timeout: float = 900.0, think: bool | None = None):
+        self.model = model
+        self.name = model
+        self.base_url = base_url.rstrip("/")
+        self.num_ctx = num_ctx
+        self.timeout = timeout
+        self.think = think  # solo para modelos con razonamiento (qwen3...); None = no enviar
+
+    async def chat(self, messages: list[dict], temperature: float = 0.3, json_mode: bool = False) -> str:
+        body: dict = {"model": self.model, "messages": messages, "stream": False,
+                      "options": {"temperature": temperature, "num_ctx": self.num_ctx}}
+        if json_mode:
+            body["format"] = "json"
+        if self.think is not None:
+            body["think"] = self.think
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout) as client:
+                r = await client.post(f"{self.base_url}/api/chat", json=body)
+        except httpx.TimeoutException as e:
+            raise LLMError("El modelo local tardó demasiado en responder. Puede reintentar.") from e
+        except httpx.HTTPError as e:
+            raise LLMError("No se pudo conectar con Ollama. Verifique que esté abierto y reintente.") from e
+        if r.status_code >= 400:
+            raise LLMError(f"Ollama devolvió un error ({r.status_code}): {r.text[:200]}")
+        content = (r.json().get("message") or {}).get("content", "")
+        if not content:
+            raise LLMError("El modelo local devolvió una respuesta vacía. Puede reintentar.")
+        return content
+
+
 def get_llm_client() -> LLMClient | None:
-    """Devuelve el cliente configurado, o None si no hay clave (modo demostración)."""
+    """Devuelve el cliente configurado, o None si no hay ninguno (modo demostración)."""
+    if os.getenv("LLM_PROVIDER", "").strip().lower() == "ollama":
+        think = os.getenv("OLLAMA_THINK", "").strip().lower()
+        return OllamaClient(
+            model=os.getenv("OLLAMA_MODEL", "glm4:9b"),
+            base_url=os.getenv("OLLAMA_URL", "http://127.0.0.1:11434"),
+            num_ctx=int(os.getenv("OLLAMA_NUM_CTX", "32768")),
+            timeout=float(os.getenv("OLLAMA_TIMEOUT", "900")),
+            think=None if not think else think == "true",
+        )
     key = os.getenv("GLM_API_KEY", "").strip()
     if not key:
         return None

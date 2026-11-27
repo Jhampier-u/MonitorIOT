@@ -19,7 +19,7 @@ from .xmi import read_xmi, write_xmi
 # Pasos del workflow del agente (ERS, Figura 2). Los pasos 2, 3 y 4 son las tres
 # actividades del proceso de diseño de Monitor-IoT.
 WORKFLOW_STEPS = [
-    {"id": 1, "title": "Entender el caso", "description": "Lee el chat y los documentos, y pregunta si falta información.", "activity": None},
+    {"id": 1, "title": "Interpretar el caso", "description": "Lee el chat y los documentos, explica lo que entendió y pregunta si falta información.", "activity": None},
     {"id": 2, "title": "Identificar", "description": "Sistema, subsistemas, entidades, propiedades y flujos de datos.", "activity": 1},
     {"id": 3, "title": "Modelar entidades y propiedades", "description": "Nodos edge, fog y cloud, recursos, redes, categorías y propiedades.", "activity": 2},
     {"id": 4, "title": "Modelar flujos de datos", "description": "Reglas de mapeo y cadena ordenada de enlaces entre elementos.", "activity": 3},
@@ -38,6 +38,7 @@ class Version:
     validation: dict
     summary: dict
     model_json: dict
+    stages: list[dict] = field(default_factory=list)  # etapas del modelado (retroalimentación visual)
 
 
 @dataclass
@@ -53,7 +54,8 @@ class Session:
     def reset_steps(self) -> None:
         self.steps = [{**s, "status": "pending", "detail": None, "error": None} for s in WORKFLOW_STEPS]
 
-    def add_version(self, model: Model, source: str, label: str, read_issues: list[Issue] | None = None) -> Version:
+    def add_version(self, model: Model, source: str, label: str, read_issues: list[Issue] | None = None,
+                    stages: list[dict] | None = None) -> Version:
         """Registra una versión nueva. Valida exactamente el XMI que se entrega:
         se escribe, se vuelve a leer y se valida lo leído (RNF-12)."""
         mm = get_metamodel()
@@ -69,6 +71,7 @@ class Session:
             validation=summarize(all_issues),
             summary=summarize_model(delivered),
             model_json=delivered.to_json(),
+            stages=stages or [],
         )
         self.versions.append(v)
         if delivered.root.attrs.get("name"):

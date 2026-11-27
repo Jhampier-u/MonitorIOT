@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, streamEvents, type AgentEvent, type Health, type SessionData, type VersionData } from "./api";
+import { api, streamEvents, type AgentEvent, type Health, type SessionData, type Stage, type VersionData } from "./api";
 import ChatPanel from "./components/ChatPanel";
 import WorkflowPanel from "./components/WorkflowPanel";
 import ViewerPanel from "./components/ViewerPanel";
@@ -13,6 +13,7 @@ export default function App() {
   const [canRetry, setCanRetry] = useState(false);
   const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
   const [version, setVersion] = useState<VersionData | null>(null);
+  const [liveStage, setLiveStage] = useState<Stage | null>(null); // etapa que el agente acaba de construir
 
   useEffect(() => {
     api.createSession().then(setSession).catch((e) => setError(`No se pudo iniciar la sesión: ${e.message}`));
@@ -41,6 +42,7 @@ export default function App() {
           return s;
       }
     });
+    if (ev.type === "stage") setLiveStage(ev.stage);
     if (ev.type === "error") {
       setError(ev.message);
       setCanRetry(ev.retryable);
@@ -75,6 +77,7 @@ export default function App() {
         await refresh(session.id).catch(() => undefined);
       } finally {
         setBusy(false);
+        setLiveStage(null);
       }
     },
     [session, onEvent, refresh],
@@ -169,7 +172,7 @@ export default function App() {
           onRemoveDocument={removeDocument}
         />
         <WorkflowPanel steps={session?.steps ?? []} />
-        <ViewerPanel version={version} />
+        <ViewerPanel version={version} liveStage={liveStage} building={busy} />
       </main>
     </div>
   );

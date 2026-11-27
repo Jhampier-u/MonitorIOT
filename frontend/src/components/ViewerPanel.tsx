@@ -1,51 +1,174 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import cytoscape, { type Core } from "cytoscape";
-import fcose from "cytoscape-fcose";
-import type { ModelNode, VersionData } from "../api";
-import { buildGraph, type Graph } from "../viewer/graph";
-import { STYLE } from "../viewer/style";
+import { useEffect, useMemo, useState } from "react";
+import type { ModelNode, Stage, VersionData } from "../api";
+import { buildLayout } from "../viewer/layout";
+import Diagram, { RED } from "./Diagram";
+import TreeView from "./TreeView";
 
-cytoscape.use(fcose);
+type Tab = "arch" | "tree" | "validation" | "xmi";
 
-type Tab = "arch" | "validation" | "xmi";
+interface Frame {
+  stage: number; // -1 = modelo final de la versión
+  visible: Set<string> | null;
+  current: string | null;
+  delay: number;
+}
 
-export default function ViewerPanel({ version }: { version: VersionData | null }) {
+export default function ViewerPanel({ version, liveStage, building }: {
+  version: VersionData | null;
+  liveStage: Stage | null;
+  building: boolean;
+}) {
   const [tab, setTab] = useState<Tab>("arch");
+  const [stageSel, setStageSel] = useState(-1);
+  const [frames, setFrames] = useState<Frame[] | null>(null);
+  const [frameIdx, setFrameIdx] = useState(0);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [flow, setFlow] = useState("");
+
+  const stages = version?.stages ?? [];
+  useEffect(() => {
+    setStageSel(-1);
+    setFrames(null);
+    setSelected(null);
+    setFlow("");
+  }, [version?.number]);
+
+  // Reproducción: avanza fotograma por fotograma
+  useEffect(() => {
+    if (!frames) return;
+    if (frameIdx >= frames.length) {
+      setFrames(null);
+      setStageSel(-1);
+      return;
+    }
+    const t = setTimeout(() => setFrameIdx((i) => i + 1), frames[frameIdx].delay);
+    return () => clearTimeout(t);
+  }, [frames, frameIdx]);
+
+  const live = building && liveStage ? liveStage : null;
+  const frame = frames && frameIdx < frames.length ? frames[frameIdx] : null;
+  const stageIndex = frame ? frame.stage : stageSel;
+  const shownStage: Stage | null = live ?? (stageIndex >= 0 ? stages[stageIndex] ?? null : null);
+  const nodes: ModelNode[] = shownStage?.model.nodes ?? version?.model.nodes ?? [];
+  const red = useMemo(() => new Set(shownStage?.new ?? []), [shownStage]);
+  const flows = useMemo(() => buildLayout(nodes).flows, [nodes]);
+  const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const selNode = selected ? byId.get(selected) ?? null : null;
+
+  const play = () => {
+    const out: Frame[] = [];
+    stages.forEach((s, i) => {
+      const isNew = new Set(s.new);
+      if (s.linkOrder.some((l) => isNew.has(l))) {
+        const acc = new Set(s.linkOrder.filter((l) => !isNew.has(l)));
+        out.push({ stage: i, visible: new Set(acc), current: null, delay: 1100 });
+        for (const l of s.linkOrder.filter((l) => isNew.has(l))) {
+          acc.add(l);
+          out.push({ stage: i, visible: new Set(acc), current: l, delay: 650 });
+        }
+        out.push({ stage: i, visible: null, current: null, delay: 1400 });
+      } else {
+        out.push({ stage: i, visible: null, current: null, delay: 2000 });
+      }
+    });
+    setSelected(null);
+    setFlow("");
+    setFrameIdx(0);
+    setFrames(out);
+  };
+
   const issues = version?.validation.issues ?? [];
+  const hasModel = nodes.length > 0;
+
   return (
     <section className="panel viewer" aria-label="Visor del modelo">
       <div className="panel-head">
         <h2>Visor del modelo</h2>
       </div>
       <div className="tabs" role="tablist">
-        <TabBtn active={tab === "arch"} onClick={() => setTab("arch")}>
-          Arquitectura
-        </TabBtn>
+        <TabBtn active={tab === "arch"} onClick={() => setTab("arch")}>Arquitectura</TabBtn>
+        <TabBtn active={tab === "tree"} onClick={() => setTab("tree")}>Estructura</TabBtn>
         <TabBtn active={tab === "validation"} onClick={() => setTab("validation")}>
           Validación{version ? ` (${version.validation.errors}/${version.validation.warnings})` : ""}
         </TabBtn>
-        <TabBtn active={tab === "xmi"} onClick={() => setTab("xmi")}>
-          XMI
-        </TabBtn>
-        {["Sistema", "Redes", "Categorías"].map((t) => (
-          <button key={t} className="tab" disabled title="Vista prevista para el avance 3 (RF-20)">
-            {t}
-          </button>
-        ))}
+        <TabBtn active={tab === "xmi"} onClick={() => setTab("xmi")}>XMI</TabBtn>
       </div>
-      {!version ? (
+
+      {(live || stages.length > 0) && (tab === "arch" || tab === "tree") && (
+        <div className="stagebar" aria-label="Etapas del modelado">
+          {live ? (
+            <span className="stage-live">
+              <span className="dot" /> Construyendo: <strong>{live.title}</strong>
+            </span>
+          ) : (
+            <>
+              <span className="stagebar-label">Etapas:</span>
+              {stages.map((s, i) => (
+                <button key={i} className={`stage-chip ${stageIndex === i ? "on" : ""}`} disabled={!!frames}
+                  onClick={() => setStageSel(i)} title={s.note ?? undefined}>
+                  {i + 1}. {s.title}
+                </button>
+              ))}
+              <button className={`stage-chip ${stageIndex === -1 ? "on" : ""}`} disabled={!!frames} onClick={() => setStageSel(-1)}>
+                Versión {version?.number}
+              </button>
+              <button className="play" onClick={frames ? () => setFrames(null) : play}>
+                {frames ? "■ Detener" : "▶ Reproducir paso a paso"}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {!hasModel ? (
         <div className="viewer-empty">
           <p>Aquí se dibujará el modelo cuando el agente lo genere o cuando abra un XMI.</p>
         </div>
       ) : tab === "arch" ? (
-        <Architecture version={version} />
+        <div className="arch">
+          <div className="arch-toolbar">
+            <label>
+              Flujo:{" "}
+              <select className="select light" value={flow} onChange={(e) => setFlow(e.target.value)} disabled={!!frames}>
+                <option value="">Todos</option>
+                {flows.map((f) => (
+                  <option key={f.id} value={f.id}>{f.name}</option>
+                ))}
+              </select>
+            </label>
+            <div className="flow-legend">
+              {flows.map((f) => (
+                <span key={f.id} title={f.name}><i style={{ background: f.color }} />{f.name}</span>
+              ))}
+              {shownStage && <span className="red-legend"><i style={{ background: RED }} />Nuevo o cambiado en esta etapa</span>}
+            </div>
+          </div>
+          <Diagram
+            nodes={nodes}
+            red={red}
+            visibleLinks={frame?.visible ?? null}
+            currentLink={frame?.current ?? null}
+            flow={flow}
+            selected={selected}
+            onSelect={setSelected}
+            overlay={shownStage?.note ? <div className="stage-note">{shownStage.note}</div> : null}
+          />
+          {selNode && <Details node={selNode} byId={byId} onClose={() => setSelected(null)} />}
+        </div>
+      ) : tab === "tree" ? (
+        <div className="tree-wrap">
+          <TreeView nodes={nodes} red={red} selected={selected} onSelect={setSelected} />
+          {selNode && <Details node={selNode} byId={byId} onClose={() => setSelected(null)} />}
+        </div>
       ) : tab === "validation" ? (
         <div className="validation">
-          <div className={`validation-head ${version.validation.valid ? "ok" : "bad"}`}>
-            {version.validation.valid
-              ? "El modelo cumple el metamodelo Monitor-IoT y la revisión de coherencia."
-              : `El modelo tiene ${version.validation.errors} errores. Corríjalos antes de usarlo en Obeo Designer.`}
-          </div>
+          {version && (
+            <div className={`validation-head ${version.validation.valid ? "ok" : "bad"}`}>
+              {version.validation.valid
+                ? "El modelo cumple el metamodelo Monitor-IoT y la revisión de coherencia."
+                : `El modelo tiene ${version.validation.errors} errores. Corríjalos antes de usarlo en Obeo Designer.`}
+            </div>
+          )}
           {issues.length === 0 && <p className="muted">Sin errores ni advertencias.</p>}
           <ul>
             {issues.map((i, k) => (
@@ -61,7 +184,7 @@ export default function ViewerPanel({ version }: { version: VersionData | null }
           </ul>
         </div>
       ) : (
-        <pre className="xmi">{version.xmi}</pre>
+        <pre className="xmi">{version?.xmi}</pre>
       )}
     </section>
   );
@@ -75,124 +198,22 @@ function TabBtn({ active, onClick, children }: { active: boolean; onClick: () =>
   );
 }
 
-function Architecture({ version }: { version: VersionData }) {
-  const box = useRef<HTMLDivElement>(null);
-  const cyRef = useRef<Core | null>(null);
-  const graph: Graph = useMemo(() => buildGraph(version.model.nodes), [version]);
-  const [selected, setSelected] = useState<ModelNode | null>(null);
-  const [flow, setFlow] = useState<string>("");
-
-  useEffect(() => {
-    if (!box.current) return;
-    const cy = cytoscape({
-      container: box.current,
-      elements: graph.elements,
-      style: STYLE,
-      wheelSensitivity: 0.25,
-      minZoom: 0.1,
-      maxZoom: 3,
-    });
-    cy.layout({
-      name: "fcose",
-      quality: "proof",
-      animate: false,
-      randomize: true,
-      nodeDimensionsIncludeLabels: true,
-      idealEdgeLength: 45,
-      nodeRepulsion: 4500,
-      nestingFactor: 0.1,
-      gravity: 0.8,
-      gravityCompound: 1.5,
-      gravityRangeCompound: 2,
-      numIter: 5000,
-      tile: true,
-      padding: 24,
-    } as cytoscape.LayoutOptions).run();
-    cy.on("tap", "node", (e) => setSelected(graph.byId.get(e.target.id()) ?? null));
-    cy.on("tap", "edge", (e) => setSelected(graph.byId.get(e.target.id()) ?? null));
-    cy.on("tap", (e) => e.target === cy && setSelected(null));
-    cyRef.current = cy;
-    setSelected(null);
-    setFlow("");
-    return () => cy.destroy();
-  }, [graph]);
-
-  // RF-22: resaltar el camino completo de un flujo de datos
-  useEffect(() => {
-    const cy = cyRef.current;
-    if (!cy) return;
-    cy.elements().removeClass("faded hl");
-    if (!flow) return;
-    const edges = cy.edges().filter((e) => e.data("flow") === flow);
-    const path = edges.union(edges.connectedNodes()).union(edges.connectedNodes().ancestors());
-    cy.elements().difference(path).addClass("faded");
-    edges.addClass("hl");
-  }, [flow, graph]);
-
-  const zoom = (f: number) => {
-    const cy = cyRef.current;
-    if (!cy) return;
-    cy.zoom({ level: cy.zoom() * f, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
-  };
-
-  return (
-    <div className="arch">
-      <div className="arch-toolbar">
-        <label>
-          Flujo:{" "}
-          <select className="select light" value={flow} onChange={(e) => setFlow(e.target.value)}>
-            <option value="">Todos</option>
-            {graph.flows.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="flow-legend">
-          {graph.flows.map((f) => (
-            <span key={f.id} title={f.name}>
-              <i style={{ background: f.color }} />
-              {f.name}
-            </span>
-          ))}
-        </div>
-      </div>
-      <div className="cy" ref={box} />
-      <div className="zoom">
-        <button onClick={() => zoom(1 / 1.25)} aria-label="Alejar">
-          −
-        </button>
-        <button onClick={() => cyRef.current?.fit(undefined, 24)} aria-label="Ajustar a la pantalla">
-          ⤢
-        </button>
-        <button onClick={() => zoom(1.25)} aria-label="Acercar">
-          +
-        </button>
-      </div>
-      {selected && <Details node={selected} graph={graph} onClose={() => setSelected(null)} />}
-    </div>
-  );
-}
-
 /** RF-21: datos del elemento seleccionado. */
-function Details({ node, graph, onClose }: { node: ModelNode; graph: Graph; onClose: () => void }) {
+function Details({ node, byId, onClose }: { node: ModelNode; byId: Map<string, ModelNode>; onClose: () => void }) {
   const attrs = Object.entries(node.attrs).filter(([, v]) => v !== null && v !== "" && v !== undefined);
-  const props = [...graph.byId.values()].filter((n) => n.parent === node.id && n.cls === "Property");
+  const props = [...byId.values()].filter((n) => n.parent === node.id && n.cls === "Property");
   const refName = (id: string) => {
-    const n = graph.byId.get(id);
-    return n ? n.name || n.cls : id;
+    const n = byId.get(id);
+    return n ? n.name || String(n.attrs.description || n.cls) : id;
   };
   return (
     <aside className="details">
       <div className="details-head">
         <div>
-          <div className="details-name">{node.name || "(sin nombre)"}</div>
+          <div className="details-name">{node.name || String(node.attrs.description || "") || "(sin nombre)"}</div>
           <div className="details-cls">{node.cls}</div>
         </div>
-        <button className="icon-btn small" onClick={onClose} aria-label="Cerrar detalle">
-          ×
-        </button>
+        <button className="icon-btn small" onClick={onClose} aria-label="Cerrar detalle">×</button>
       </div>
       <dl>
         {attrs.map(([k, v]) => (

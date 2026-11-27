@@ -8,6 +8,16 @@ Conectar un agente basado en GLM 4.6 a la tubería del Avance 1, para que el usu
 caso por chat o con documentos y obtenga un modelo Monitor-IoT válido, que luego puede ajustar
 conversando.
 
+## Retroalimentación incorporada
+
+| Pedido | Qué se hizo |
+|---|---|
+| 1. Interpretar el caso | El paso 1 se llama ahora **Interpretar el caso**. El agente entrega una interpretación estructurada (objetivo, qué se monitorea, dispositivos y nodos, comunicación, almacenamiento, frecuencias e información que falta) que aparece como tarjeta en el chat y en el detalle del paso. |
+| 2. Mostrar en rojo el paso a paso del modelado | Cada etapa (entidades y propiedades, flujos de datos, cada corrección y cada cambio pedido) guarda una foto del modelo. El visor marca **en rojo lo que se agregó o cambió** en esa etapa, se actualiza en vivo mientras el agente trabaja y permite **reproducir paso a paso**: los flujos se arman enlace por enlace en el orden en que viaja el dato. |
+| 3. Crear ya el agente | El agente funciona con modelos reales: además de GLM por API, se conecta a **modelos abiertos locales con Ollama** (GLM-4 9B, Qwen3 8B, Qwen2.5 7B) sin clave ni costo. |
+| 4. Gráfico ordenado como en Monitor-IoT | El visor se rehízo siguiendo la **Figura 5 del artículo**: cajas anidadas en filas, nodos cloud arriba, entidades físicas debajo, columna lateral con sistemas y redes, tablas con sus columnas, íconos de la notación y flechas ortogonales. Se agregó la vista **Estructura** (árbol de contención, como el editor de Obeo Designer). |
+| 5. Investigar modelos abiertos y de pago | Ver [INVESTIGACION_MODELOS.md](INVESTIGACION_MODELOS.md): comparación medida de modelos locales con `tools/benchmark` y precios de las opciones de pago. |
+
 ## Qué se entrega
 
 | Componente (WBS) | Estado | Requisitos cubiertos |
@@ -24,7 +34,7 @@ El workflow de la ERS (Figura 2) es ahora real; cada paso es una llamada a GLM 4
 
 | Paso | Qué hace | Respuesta de GLM 4.6 |
 |---|---|---|
-| 1. Entender el caso | Lee la conversación, los documentos y el modelo actual y decide: **preguntar**, **generar**, **modificar** o **responder** | Acción, mensaje, preguntas y supuestos |
+| 1. Interpretar el caso | Interpreta el caso (tarjeta en el chat), lee la conversación, los documentos y el modelo actual y decide: **preguntar**, **generar**, **modificar** o **responder** | Acción, mensaje, preguntas y supuestos |
 | 2. Identificar (act. 1) | Sistema, entidades, nodos por capa, redes, propiedades y flujos | Lista de elementos |
 | 3. Modelar entidades (act. 2) | Primera parte del modelo: sistema, categorías, entidades, nodos y recursos | Especificación JSON parcial |
 | 4. Modelar flujos (act. 3) | Flujos, reglas de mapeo y cadena de enlaces | Flujos y enlaces en JSON |

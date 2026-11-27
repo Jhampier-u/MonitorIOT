@@ -1,0 +1,9 @@
+{
+  "objetivo": "Detectar emergencias de un adulto mayor que vive solo vigilando el ambiente de su casa y su frecuencia cardíaca.",
+  "monitoreo": ["Dormitorio: temperatura", "Cocina: monóxido de carbono y humo", "Adulto mayor: frecuencia cardíaca"],
+  "dispositivos": ["Edge: sensor de temperatura, sensor de CO y humo, Raspberry Pi 3, smartwatch con sensor de pulso", "Fog: servidor local de la casa", "Cloud: Google Cloud"],
+  "comunicacion": ["Sensores → Raspberry Pi por Bluetooth", "Raspberry Pi → servidor local por servicio REST (síncrono)", "Smartwatch → servidor local por broker MQTT (asíncrono)"],
+  "almacenamiento": ["Base de datos local en el servidor de la casa", "Base de datos en Google Cloud para el resumen diario"],
+  "frecuencias": ["Ambiente: cada 10 minutos", "Frecuencia cardíaca: cada 30 minutos", "Resumen de salud: una vez al día"],
+  "faltantes": []
+}

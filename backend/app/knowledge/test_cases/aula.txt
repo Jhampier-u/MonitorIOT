@@ -1,0 +1,1 @@
+En un aula de clases queremos medir la calidad del aire: dióxido de carbono y temperatura. Un ESP32 con los dos sensores envía las mediciones cada 10 minutos por WiFi a un servidor local del colegio mediante un servicio REST, y ese servidor las guarda en una base de datos SQLite.

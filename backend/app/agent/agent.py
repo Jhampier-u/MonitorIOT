@@ -32,6 +32,7 @@ from ..issues import Issue
 from ..metamodel import get_metamodel
 from ..model import Model
 from ..sessions import Session
+from ..stages import make_stage
 from ..summary import describe_summary, summarize_model
 from ..validator import validate
 from ..xmi import read_xmi, write_xmi
@@ -102,10 +103,15 @@ class MonitorIoTAgent:
         questions = _strings(decision.get("questions"))
         assumptions = _strings(decision.get("assumptions"))
         _remember(session, assumptions)
+        interp = _interpretation(decision.get("interpretation"))
+        items = dict(interp)
+        items.update({k: v for k, v in (("Preguntas", questions), ("Supuestos", assumptions)) if v})
         yield _apply(session, step(1, "completed", {
-            "text": decision.get("understanding") or "Caso analizado.",
-            "items": {k: v for k, v in (("Preguntas", questions), ("Supuestos", assumptions)) if v},
+            "text": decision.get("understanding") or "Caso interpretado.",
+            "items": items,
         }))
+        if interp and action != "answer":
+            yield _say(session, _interpretation_text(decision.get("understanding"), interp), kind="interpretation")
 
         reply = str(decision.get("reply") or "").strip()
         if action in ("ask", "answer"):
@@ -155,7 +161,11 @@ class MonitorIoTAgent:
         ent = await self._ask_json(session, prompts.ENTITIES, identified)
         partial = ent.get("spec") if isinstance(ent.get("spec"), dict) else ent
         partial = {k: v for k, v in partial.items() if k not in ("containsDataFlow", "containsLink")}
+        stages: list[dict] = []
         yield _apply(session, step(3, "completed", _partial_detail(partial)))
+        ev = _stage(stages, "entities", partial)
+        if ev:
+            yield ev
 
         yield _apply(session, step(4, "running"))
         fl = await self._ask_json(session, prompts.FLOWS,
@@ -167,8 +177,11 @@ class MonitorIoTAgent:
             "headline": f"{len(spec['containsDataFlow'])} flujos · {len(spec['containsLink'])} enlaces",
             "items": {"Flujos": [str(f.get("description", "Flujo")) for f in spec["containsDataFlow"] if isinstance(f, dict)]},
         }))
+        ev = _stage(stages, "flows", spec)
+        if ev:
+            yield ev
 
-        async for ev in self._validate_and_deliver(session, spec, "Modelo generado por el agente", []):
+        async for ev in self._validate_and_deliver(session, spec, "Modelo generado por el agente", [], stages):
             yield ev
 
     async def _modify(self, session: Session) -> AsyncIterator[dict]:
@@ -189,14 +202,19 @@ class MonitorIoTAgent:
         yield _apply(session, step(2, "completed", detail))
         yield _apply(session, step(3, "completed", {"text": "Entidades y propiedades actualizadas."}))
         yield _apply(session, step(4, "completed", {"text": "Flujos de datos actualizados."}))
+        stages: list[dict] = []
+        ev = _stage(stages, "change", spec, previous={"model": latest.model_json},
+                    note=f"Diferencias respecto de la versión {latest.number}")
+        if ev:
+            yield ev
         last_user = next((m["content"] for m in reversed(session.messages) if m["role"] == "user"), "")
         label = "Cambio: " + (last_user[:40] + ("…" if len(last_user) > 40 else ""))
-        async for ev in self._validate_and_deliver(session, spec, label, changes):
+        async for ev in self._validate_and_deliver(session, spec, label, changes, stages):
             yield ev
 
     # ------------------------------------------------ validar y entregar
     async def _validate_and_deliver(self, session: Session, spec: dict, label: str,
-                                    changes: list[str]) -> AsyncIterator[dict]:
+                                    changes: list[str], stages: list[dict]) -> AsyncIterator[dict]:
         yield _apply(session, step(5, "running"))
         fixes: list[str] = []
         model, errors = check_spec(spec)
@@ -218,6 +236,10 @@ class MonitorIoTAgent:
             if res.get("explanation"):
                 fixes.append(str(res["explanation"]))
             model, errors = check_spec(spec)
+            ev = _stage(stages, "fix", spec, title=f"Corrección {attempt}",
+                        note=str(res.get("explanation") or "") or None)
+            if ev:
+                yield ev
 
         if model is None:
             msg = "No logré construir un modelo válido."
@@ -227,7 +249,7 @@ class MonitorIoTAgent:
                        + "\n\nPuede darme más detalles del caso o pedirme que lo intente de nuevo.")
             return
 
-        version = session.add_version(model, "agent", label)
+        version = session.add_version(model, "agent", label, stages=stages)
         val = version.validation
         headline = (f"Modelo válido · {val['warnings']} advertencias" if val["valid"]
                     else f"Quedan {val['errors']} errores")
@@ -288,7 +310,12 @@ class MonitorIoTAgent:
 
         yield _apply(session, step(1, "running"))
         await asyncio.sleep(STEP_PAUSE)
-        yield _apply(session, step(1, "completed", {"text": "Caso ilustrativo del artículo de Monitor-IoT (Apéndice C de la ERS)."}))
+        interp_file = EXAMPLES_DIR / f"{name}.interp.json"
+        interp = _interpretation(json.loads(interp_file.read_text(encoding="utf-8"))) if interp_file.exists() else {}
+        understanding = "Caso ilustrativo del artículo de Monitor-IoT (Apéndice C de la ERS)."
+        yield _apply(session, step(1, "completed", {"text": understanding, "items": interp}))
+        if interp:
+            yield _say(session, _interpretation_text(understanding, interp), kind="interpretation")
 
         yield _apply(session, step(2, "running"))
         await asyncio.sleep(STEP_PAUSE)
@@ -308,17 +335,20 @@ class MonitorIoTAgent:
             },
         }))
 
+        stages: list[dict] = []
         yield _apply(session, step(3, "running"))
         await asyncio.sleep(STEP_PAUSE)
         yield _apply(session, step(3, "completed", _summary_detail(s)))
+        yield _stage(stages, "entities", {k: v for k, v in spec.items() if k not in ("containsDataFlow", "containsLink")})
 
         yield _apply(session, step(4, "running"))
         await asyncio.sleep(STEP_PAUSE)
         yield _apply(session, step(4, "completed", _flows_detail(s)))
+        yield _stage(stages, "flows", spec)
 
         yield _apply(session, step(5, "running"))
         await asyncio.sleep(STEP_PAUSE)
-        version = session.add_version(model, "example", "Caso de ejemplo")
+        version = session.add_version(model, "example", "Caso de ejemplo", stages=stages)
         val = version.validation
         if val["valid"]:
             yield _apply(session, step(5, "completed", {"headline": f"Modelo válido · {val['warnings']} advertencias"}))
@@ -448,6 +478,57 @@ def _apply(session: Session, ev: dict) -> dict:
     return ev
 
 
-def _say(session: Session, content: str) -> dict:
-    session.messages.append({"role": "assistant", "content": content})
-    return {"type": "message", "role": "assistant", "content": content}
+def _say(session: Session, content: str, kind: str | None = None) -> dict:
+    msg = {"role": "assistant", "content": content}
+    if kind:
+        msg["kind"] = kind
+    session.messages.append(msg)
+    return {"type": "message", **msg}
+
+
+INTERPRETATION_LABELS = {
+    "objetivo": "Objetivo",
+    "monitoreo": "Qué se monitorea",
+    "dispositivos": "Dispositivos y nodos",
+    "comunicacion": "Comunicación",
+    "almacenamiento": "Almacenamiento",
+    "frecuencias": "Frecuencias",
+    "faltantes": "Información que falta",
+}
+
+
+def _interpretation(raw) -> dict[str, list[str]]:
+    """Interpretación del caso en secciones con etiquetas en español (solo las que tienen contenido)."""
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for key, label in INTERPRETATION_LABELS.items():
+        value = raw.get(key)
+        items = _strings(value) if isinstance(value, list) else _strings([value])
+        if items:
+            out[label] = items
+    return out
+
+
+def _interpretation_text(understanding, interp: dict[str, list[str]]) -> str:
+    lines = ["**Así interpreté su caso**"]
+    if understanding:
+        lines.append(str(understanding))
+    for label, items in interp.items():
+        lines.append(f"- **{label}:** " + "; ".join(items))
+    return "\n".join(lines)
+
+
+def _stage(stages: list[dict], kind: str, spec: dict, title: str | None = None,
+           note: str | None = None, previous: dict | None = None) -> dict | None:
+    """Registra la foto del modelo en una etapa y devuelve el evento para la interfaz.
+    Si la especificación todavía no se puede construir, la etapa se omite."""
+    try:
+        model = build_model(spec, get_metamodel())
+    except SpecError:
+        return None
+    prev = previous if previous is not None else (stages[-1] if stages else None)
+    stage = make_stage(kind, model, prev, title, note)
+    stage["index"] = len(stages)
+    stages.append(stage)
+    return {"type": "stage", "stage": stage}

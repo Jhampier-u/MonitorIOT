@@ -146,9 +146,16 @@ TASK: decide the next action for the latest user message.
 - "modify": a model already exists and the user asks for a change to it (add a sensor, change a frequency...).
 - "answer": the user asks a general question or says something that needs no modelling.
 If the user explicitly asks to generate the model, choose "generate" (or "modify" if they ask for a change).
+Also INTERPRET the case (in Spanish, short items) so the user can check that you understood it:
+objetivo (goal of the monitoring), monitoreo (what entities and properties are monitored), dispositivos
+(devices and nodes per layer: edge, fog, cloud), comunicacion (how data travels: protocols, synchronous or
+asynchronous), almacenamiento (where data is stored), frecuencias (how often each flow runs) and faltantes
+(information still missing). Leave a list empty when the case says nothing about it.
 Return: {"action": "ask|generate|modify|answer", "reply": "<message for the user in Spanish>",
 "questions": ["..."], "assumptions": ["<Spanish: dato supuesto y valor elegido>"],
-"understanding": "<Spanish: one-paragraph summary of the case as you understand it>"}"""
+"understanding": "<Spanish: one-paragraph summary of the case as you understand it>",
+"interpretation": {"objetivo": "...", "monitoreo": ["..."], "dispositivos": ["..."], "comunicacion": ["..."],
+"almacenamiento": ["..."], "frecuencias": ["..."], "faltantes": ["..."]}}"""
 
 IDENTIFY = """\
 TASK: Activity 1 - identify the elements of the case. Do not write the model yet.

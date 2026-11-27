@@ -33,8 +33,8 @@ Presentación del Avance 1: [docs/presentacion/Avance1_Asistente_Monitor-IoT.ppt
 | Parte | Tecnología |
 |---|---|
 | Backend | Python 3.11 o superior, FastAPI, Uvicorn, pypdf y python-docx (lectura de documentos) |
-| Frontend | Node.js 18 o superior, React 18, Vite 5, TypeScript, Cytoscape.js |
-| Modelo de lenguaje | GLM 4.6 a través de su API compatible con OpenAI (Z.ai u OpenRouter) |
+| Frontend | Node.js 18 o superior, React 18, Vite 5, TypeScript; diagrama SVG propio con la distribución de la Figura 5 del artículo |
+| Modelo de lenguaje | GLM por API compatible con OpenAI (Z.ai u OpenRouter) o modelos abiertos locales con Ollama |
 | Especialización del agente | Instrucciones con ejemplos: referencia del metamodelo generada desde el `.ecore` + casos de ejemplo |
 | Metamodelo | `tesismetamodelo.ecore` (espacio de nombres `http://www.uazuay.edu.ec/MonitorIoT`) |
 | Formato de salida | XMI 2.0, extensiones `.MonitorIoT` o `.xmi` |
@@ -56,12 +56,15 @@ backend/                  API en Python (FastAPI)
   app/documents.py        Texto de documentos PDF, DOCX y TXT
   app/agent/agent.py      Agente: workflow de 6 pasos, corrección automática y cambios por chat
   app/agent/prompts.py    Especialización: reglas de modelado, referencia del metamodelo y ejemplos
-  app/agent/llm.py        Capa intermedia hacia GLM 4.6 (Z.ai, OpenRouter u otro compatible)
+  app/agent/llm.py        Capa intermedia hacia el LLM (Z.ai, OpenRouter u Ollama local)
+  app/stages.py           Etapas del modelado y qué cambió en cada una (se marca en rojo)
+  app/knowledge/test_cases/  Casos de prueba para comparar modelos (distintos de los ejemplos)
   app/knowledge/          Metamodelo y casos de ejemplo en inglés
   tests/                  Pruebas automáticas
 frontend/                 Interfaz web: chat, workflow y visor gráfico
 tools/emf-check/          Verificación de un XMI con EMF real
 tools/mock-glm/           Servidor que imita la API de GLM para probar sin clave
+tools/benchmark/          Comparación de modelos de lenguaje con los casos de prueba
 docs/                     Documentación y presentación de cada avance
 ```
 
@@ -161,6 +164,23 @@ se puede cargar el caso de ejemplo y se pueden abrir XMI existentes. Para activa
 
 El archivo `.env` está en `.gitignore`: **nunca** debe subirse al repositorio.
 
+#### Usar un modelo abierto local (sin clave ni costo)
+
+Instalar Ollama (https://ollama.com), descargar un modelo y configurar `backend/.env`:
+
+```bash
+ollama pull glm4:9b
+```
+
+```
+LLM_PROVIDER=ollama
+OLLAMA_MODEL=glm4:9b
+OLLAMA_NUM_CTX=32768
+```
+
+Necesita una GPU con al menos 8 GB. Es más lento que una API (varios minutos por caso); ver la
+comparación en [docs/INVESTIGACION_MODELOS.md](docs/INVESTIGACION_MODELOS.md).
+
 #### Probar el agente sin clave (GLM simulado)
 
 `tools/mock-glm` imita la API de GLM con respuestas fijas: siempre modela el caso del adulto
@@ -197,11 +217,14 @@ Con `backend/.env` configurado (GLM real o simulado):
    aparecen sobre el campo de mensaje y se pueden quitar con **×**.
 2. Describir el caso en el chat. Si falta información, el agente pregunta.
 3. Responder, o pulsar **Generar modelo** para que complete lo que falte con supuestos visibles.
-4. Seguir el workflow: cada paso muestra qué identificó o modeló el agente (botón *Ver detalle*).
-   Si el validador encuentra errores, el paso 5 muestra cómo el agente los corrige.
-5. Pedir cambios por chat, por ejemplo *"agrega un sensor de humedad al dormitorio"*: se crea una
+4. Leer la tarjeta **Así interpreté su caso** (paso 1) y seguir el workflow: cada paso muestra qué
+   identificó o modeló el agente (botón *Ver detalle*).
+5. Mirar el visor mientras el agente trabaja: cada etapa aparece con **lo nuevo en rojo**. Al
+   terminar, la barra **Etapas** permite ver cada una y **Reproducir paso a paso** arma los flujos
+   enlace por enlace. La pestaña **Estructura** muestra el modelo como árbol.
+6. Pedir cambios por chat, por ejemplo *"agrega un sensor de humedad al dormitorio"*: se crea una
    versión nueva; las anteriores se pueden ver y descargar desde el selector de versiones.
-6. También se pueden pedir cambios sobre un XMI abierto con el botón **+**.
+7. También se pueden pedir cambios sobre un XMI abierto con el botón **+**.
 
 ---
 

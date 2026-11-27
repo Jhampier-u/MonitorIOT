@@ -52,11 +52,23 @@ export interface ModelNode {
   refs: Record<string, string[]>;
 }
 
+/** Foto del modelo en una etapa del agente; `new` son los elementos agregados o cambiados en ella. */
+export interface Stage {
+  index: number;
+  kind: "entities" | "flows" | "fix" | "change" | "final";
+  title: string;
+  note: string | null;
+  model: { nodes: ModelNode[] };
+  new: string[];
+  linkOrder: string[];
+}
+
 export interface VersionData extends VersionMeta {
   validation: { valid: boolean; errors: number; warnings: number; issues: Issue[] };
   summary: Record<string, unknown>;
   model: { nodes: ModelNode[] };
   xmi: string;
+  stages: Stage[];
 }
 
 export interface DocumentMeta {
@@ -84,6 +96,7 @@ export type AgentEvent =
   | { type: "step"; id: number; status: StepStatus; detail: StepDetail | null; error: string | null }
   | { type: "message"; role: Message["role"]; content: string; kind?: string }
   | { type: "version"; version: { number: number } }
+  | { type: "stage"; stage: Stage }
   | { type: "error"; message: string; retryable: boolean }
   | { type: "done" };
 

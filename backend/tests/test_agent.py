@@ -246,3 +246,65 @@ def test_uploaded_xmi_can_be_modified(session):
                                     MODIFY={"spec": spec, "changes": ["Ninguno"]}))
     run(agent, session, "Corrige el modelo")
     assert len(session.versions) == 2
+
+
+# ------------------------------------------------- etapas e interpretación
+def _names(stage, ids):
+    by_id = {n["id"]: n for n in stage["model"]["nodes"]}
+    return {f'{by_id[i]["cls"]}:{by_id[i]["name"] or by_id[i]["attrs"].get("description") or ""}' for i in ids}
+
+
+def test_stages_mark_what_each_step_adds(session):
+    run(MonitorIoTAgent(FakeLLM()), session, "Genera el modelo")
+    stages = session.versions[-1].stages
+    assert [s["kind"] for s in stages] == ["entities", "flows"]
+    entities, flows = stages
+    assert len(entities["new"]) == len(entities["model"]["nodes"])  # todo es nuevo en la primera etapa
+    added = _names(flows, flows["new"])
+    assert "DataFlow:Heart rate data collection" in added
+    assert "PhysicalEntity:House" not in added  # lo que no cambió no se marca
+    assert "Sensor:TemperatureSensor" in added  # ahora forma parte de un flujo
+    links = {n["id"] for n in flows["model"]["nodes"] if n["cls"].startswith("Link")}
+    assert links <= set(flows["new"]) and set(flows["linkOrder"]) == links
+
+
+def test_link_order_follows_the_data(session):
+    run(MonitorIoTAgent(FakeLLM()), session, "Genera el modelo")
+    flows = session.versions[-1].stages[-1]
+    by_id = {n["id"]: n for n in flows["model"]["nodes"]}
+    order = flows["linkOrder"]
+    for i, lid in enumerate(order):
+        for prev in by_id[lid]["refs"].get("previousLink", []):
+            assert order.index(prev) < i
+
+
+def test_correction_and_change_stages(session):
+    broken = flows_part()
+    for link in broken["containsLink"]:
+        link.pop("previousLink", None)
+    agent = MonitorIoTAgent(FakeLLM(FLOWS=broken))
+    run(agent, session, "Genera el modelo")
+    fix = session.versions[-1].stages[-1]
+    assert fix["kind"] == "fix" and fix["title"] == "Corrección 1"
+    assert all(_names(fix, [i]).pop().startswith("Link") for i in fix["new"])  # la corrección tocó solo enlaces
+
+    changed = copy.deepcopy(EXAMPLE)
+    changed["containsDataFlow"][0]["flowExecutionTimeInterval"] = 5
+    agent.llm = FakeLLM(DECIDE={"action": "modify", "reply": "ok", "questions": [], "assumptions": []},
+                        MODIFY={"spec": changed, "changes": ["cada 5 minutos"]})
+    run(agent, session, "Cada 5 minutos")
+    change = session.versions[-1].stages[0]
+    assert change["kind"] == "change"
+    assert _names(change, change["new"]) == {"DataFlow:House environment data collection"}
+
+
+def test_interpretation_is_shown(session):
+    llm = FakeLLM(DECIDE={"action": "ask", "reply": "¿Dónde se guardan los datos?", "questions": [], "assumptions": [],
+                          "understanding": "Monitoreo de una bodega.",
+                          "interpretation": {"objetivo": "Cuidar vacunas", "monitoreo": ["Bodega: temperatura"],
+                                             "faltantes": ["Lugar de almacenamiento"]}})
+    run(MonitorIoTAgent(llm), session, "Bodega de vacunas")
+    card = next(m for m in session.messages if m.get("kind") == "interpretation")
+    assert "**Objetivo:** Cuidar vacunas" in card["content"] and "Información que falta" in card["content"]
+    assert session.steps[0]["title"] == "Interpretar el caso"
+    assert session.steps[0]["detail"]["items"]["Qué se monitorea"] == ["Bodega: temperatura"]

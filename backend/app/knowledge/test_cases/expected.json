@@ -1,0 +1,5 @@
+{
+  "bodega_vacunas": {"flows": 2, "aggregation": 1, "devices": 3, "async": true},
+  "parqueadero": {"flows": 2, "aggregation": 1, "devices": 3, "async": false},
+  "aula": {"flows": 1, "aggregation": 0, "devices": 2, "async": false}
+}
