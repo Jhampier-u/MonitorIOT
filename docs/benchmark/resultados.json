@@ -1,0 +1,112 @@
+[
+  {
+    "model": "ollama:glm4:9b",
+    "case": "bodega_vacunas",
+    "seconds": 300.6,
+    "llm_calls": 7,
+    "llm_failures": 0,
+    "error": null,
+    "built": false,
+    "valid": false,
+    "first_errors": 10,
+    "fix_attempts": 3,
+    "final_errors": null,
+    "flows": 0,
+    "aggregation": 0,
+    "devices": 0,
+    "expected": {
+      "flows": 2,
+      "aggregation": 1,
+      "devices": 3,
+      "async": true
+    }
+  },
+  {
+    "model": "ollama:glm4:9b",
+    "case": "parqueadero",
+    "seconds": 245.1,
+    "llm_calls": 7,
+    "llm_failures": 0,
+    "error": null,
+    "built": false,
+    "valid": false,
+    "first_errors": 10,
+    "fix_attempts": 3,
+    "final_errors": null,
+    "flows": 0,
+    "aggregation": 0,
+    "devices": 0,
+    "expected": {
+      "flows": 2,
+      "aggregation": 1,
+      "devices": 3,
+      "async": false
+    }
+  },
+  {
+    "model": "ollama:glm4:9b",
+    "case": "aula",
+    "seconds": 183.2,
+    "llm_calls": 7,
+    "llm_failures": 0,
+    "error": null,
+    "built": false,
+    "valid": false,
+    "first_errors": 10,
+    "fix_attempts": 3,
+    "final_errors": null,
+    "flows": 0,
+    "aggregation": 0,
+    "devices": 0,
+    "expected": {
+      "flows": 1,
+      "aggregation": 0,
+      "devices": 2,
+      "async": false
+    }
+  },
+  {
+    "model": "ollama:qwen3:8b",
+    "case": "bodega_vacunas",
+    "seconds": 3012.1,
+    "llm_calls": 7,
+    "llm_failures": 0,
+    "error": null,
+    "built": false,
+    "valid": false,
+    "first_errors": 10,
+    "fix_attempts": 3,
+    "final_errors": null,
+    "flows": 0,
+    "aggregation": 0,
+    "devices": 0,
+    "expected": {
+      "flows": 2,
+      "aggregation": 1,
+      "devices": 3,
+      "async": true
+    }
+  },
+  {
+    "model": "ollama:qwen3:8b",
+    "case": "parqueadero",
+    "seconds": 2568.4,
+    "llm_calls": 7,
+    "llm_failures": 0,
+    "error": null,
+    "built": false,
+    "valid": false,
+    "first_errors": 10,
+    "fix_attempts": 3,
+    "final_errors": null,
+    "flows": 0,
+    "aggregation": 0,
+    "devices": 0,
+    "expected": {
+      "flows": 2,
+      "aggregation": 1,
+      "devices": 3,
+      "async": false
+    }
+  }
+]

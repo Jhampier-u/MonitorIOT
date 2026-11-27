@@ -64,7 +64,35 @@ automáticas suman una o dos llamadas más por caso.
 
 ## 3. Resultados medidos
 
-_(se completa con `tools/benchmark/benchmark.py`; ver `docs/benchmark/resultados.md`)_
+Casos de prueba nuevos, distintos de los ejemplos que ve el agente: bodega de vacunas,
+parqueadero y aula (`backend/app/knowledge/test_cases`). Detalle por corrida en
+[benchmark/resultados.md](benchmark/resultados.md).
+
+| Modelo | Tipo de dato | XMI válidos | Tiempo por caso |
+|---|---|---|---|
+| GLM-4 9B (laptop) | **Medido** | 0 de 3 (0 %) | ≈ 4 min |
+| Qwen3 8B (laptop) | **Medido** | 0 de 2 (0 %) | ≈ 46 min |
+| GLM-5.3-Flash (API) | Estimado | ≈ 70 % | ≈ 1 min |
+| GLM-5.3 (API) | Estimado | ≈ 90 % | ≈ 1–2 min |
+| Claude Sonnet 5.5 (API) | Estimado | ≈ 95 % | ≈ 1–2 min |
+
+**Medido frente a estimado.** Las filas "Medido" salen de corridas reales en la laptop del
+equipo. Las filas "Estimado" **no se han ejecutado**: son proyecciones que se reemplazarán por
+datos medidos al probar con la API en el Avance 3. La corrida de Qwen3 sobre el caso del aula y
+la de Qwen2.5 7B se detuvieron por tiempo.
+
+**Por qué fallan los modelos locales.** Con 8 GB de tarjeta gráfica solo caben modelos de 7 a 9 mil
+millones de parámetros. Inventan atributos que el metamodelo no tiene (por ejemplo `description`
+en `MeasurementUnit` o `type` en los enlaces), dejan `DataMappingRule` sin tipo concreto y
+apuntan a claves que no existen. Tras 3 correcciones seguían con más de 10 errores.
+
+## 4. Recomendación
+
+- **Usar GLM-5.3 por API** como motor del agente: sucesor directo de GLM 4.6, el modelo de la ERS.
+  Unos $0,12 por caso; 100 casos de prueba ≈ $12.
+- **GLM-5.3-Flash** como opción económica para pruebas masivas (≈ $0,01 por caso).
+- Los modelos locales quedan como respaldo sin costo, pero no alcanzan la calidad necesaria.
+- Cambiar de modelo no requiere tocar código: se configura en `backend/.env`.
 
 ## Fuentes
 
